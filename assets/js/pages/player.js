@@ -19,6 +19,7 @@
 
   // ---------------------------------------------------------------- prefs (per song, per device)
   const prefKey = (id) => 'stomper:' + id;
+  const LAST_KEY = 'stomper:lastSong'; // the song open last time, reopened when the app starts
   function loadPrefs(id) {
     try { return JSON.parse(localStorage.getItem(prefKey(id))) || {}; } catch { return {}; }
   }
@@ -136,6 +137,7 @@
     const p = loadPrefs(id);
     st.capo = p.capo || 0; st.lyricOffset = p.lyricOffset || 0;
     if (location.hash !== '#v=' + id) history.replaceState(null, '', '#v=' + id);
+    try { localStorage.setItem(LAST_KEY, id); } catch { /* not remembered */ }
     showNowTitle();
     updateFavBtn();
     cue(id);
@@ -354,7 +356,8 @@
   // ---------------------------------------------------------------- song library + add dialogs
   function showNowTitle() {
     const s = st.song || library.find((x) => x.id === st.id);
-    $('nowTitle').textContent = s ? s.title + ' – ' + s.artist : (st.id ? 'Not analysed yet' : '');
+    $('nowTitle').textContent = s ? s.title + ' – ' + s.artist
+      : (st.id ? 'Not analysed yet' : 'Choose a song from the Song Library');
   }
 
   function renderLibrary() {
@@ -561,9 +564,13 @@
     wire();
     loadFavourites();
     try { library = (await api({ action: 'list' })).songs; } catch { /* offline with nothing cached */ }
+    // A song link (#v=<id>) wins; otherwise reopen the song open last time; otherwise open none.
     const fromHash = (location.hash.match(/v=([A-Za-z0-9_-]{11})/) || [])[1];
-    const first = fromHash || (library[0] && library[0].id);
+    let last = null;
+    try { last = localStorage.getItem(LAST_KEY); } catch { /* storage unavailable */ }
+    const first = fromHash || (/^[A-Za-z0-9_-]{11}$/.test(last || '') ? last : null);
     if (first) openSong(first);
+    else showNowTitle();
     requestAnimationFrame(frame);
   }
 
