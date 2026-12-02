@@ -38,6 +38,15 @@ analyzer\.venv\Scripts\python.exe analyzer\stomper_api.py import <song.json> [..
 - **To replace a bad recording:** `delete` it, then run `analyze.bat` with a better link and the `--title`/`--artist` you want.
 - **import** saves song files made with `--file`.
 
+## Re-analyse songs after the analyser improves
+
+```
+analyzer\.venv\Scripts\python.exe analyzer\reanalyse.py <id> [...]
+analyzer\.venv\Scripts\python.exe analyzer\reanalyse.py --all
+```
+
+This re-runs the analysis and keeps each song's stored title and artist, and favourites are unaffected. `--all` goes through the whole library at about 40 seconds a song, including the pause between YouTube downloads. It can be resumed: finished songs are listed in `analyzer\batch\reanalyse.done` and skipped next time. Delete that file to start a fresh pass.
+
 ## Add a list of songs (batch)
 
 ```

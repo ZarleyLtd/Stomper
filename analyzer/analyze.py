@@ -215,27 +215,142 @@ def detect_bass(wav: Path, beats: np.ndarray, chords: list[str]) -> list[int]:
     return out
 
 
-def regular_bars(down: list[int], n_beats: int) -> list[int]:
-    """The downbeat model sometimes flips to 2-beat bars for a section. Find the song's main
-    meter, then step through the beats in bars of that length, snapping to a detected
-    downbeat when one is within one beat (so real phase shifts are kept)."""
-    if len(down) < 4:
-        return down
-    lens = np.diff(down + [n_beats])
-    weight = {}
-    for L in lens:
-        if 2 <= L <= 7:
+def audible_span(wav: Path) -> tuple[float, float]:
+    """Start and end (s) of the music: where the level stays within ~26 dB of the song's typical
+    level for half a second. A faint click or noise before the song starts doesn't count."""
+    import soundfile as sf
+    y, sr = sf.read(str(wav), dtype="float32")
+    if y.ndim > 1:
+        y = y.mean(axis=1)
+    hop = sr // 50  # 20 ms frames
+    n = len(y) // hop
+    if n < 25:
+        return 0.0, len(y) / sr
+    rms = np.sqrt((y[:n * hop].reshape(n, hop) ** 2).mean(axis=1))
+    thr = 0.05 * float(np.median(rms[rms > 0])) if (rms > 0).any() else 0.0
+    held = np.flatnonzero(np.convolve(rms > thr, np.ones(25), "valid") >= 20)  # 0.4 of every 0.5 s
+    if not len(held):
+        return 0.0, len(y) / sr
+    return held[0] / 50, (held[-1] + 25) / 50
+
+
+def _track(beats: np.ndarray, period, start: float, end: float) -> np.ndarray:
+    """Walk from the first beat in steps of period(t), taking the model's beat when one is near
+    the expected time (within a quarter beat) and the expected time itself when none is. So a
+    beat the model skipped gets filled in, and a stray or off-level beat in between is ignored."""
+    out = [float(beats[0])]
+    while True:
+        p = period(out[-1])
+        t = out[-1] + p
+        if t > min(end, beats[-1] + 0.5 * p):
+            break
+        j = int(np.searchsorted(beats, t))
+        near = [k for k in (j - 1, j) if 0 <= k < len(beats) and abs(beats[k] - t) < 0.25 * p]
+        out.append(float(beats[min(near, key=lambda k: abs(beats[k] - t))]) if near else t)
+    return np.array(out)
+
+
+def _meter(grid: np.ndarray, downs: np.ndarray, step: float) -> int:
+    """Beats per bar: the bar length (in grid beats) the detected downbeats agree on most."""
+    idx = sorted({int(np.argmin(np.abs(grid - d))) for d in downs if abs(grid - d).min() < 0.3 * step})
+    weight: dict[int, int] = {}
+    for L in np.diff(idx):
+        if 2 <= L <= 8:
             weight[int(L)] = weight.get(int(L), 0) + int(L)
-    meter = max(weight, key=weight.get) if weight else 4
-    if meter == 2 and weight.get(4, 0) * 2 >= weight[2]:
+    return max(weight, key=weight.get) if weight else 4
+
+
+def _bar_lines(grid: np.ndarray, downs: np.ndarray, chords: list[str], meter: int) -> list[int]:
+    """Choose the downbeats on a regular beat grid (dynamic programming over the position in the bar).
+    Bars advance one beat at a time through the meter; a bar may end a beat or more early, or run
+    one beat long, but only at a cost that a single stray downbeat can't pay for, so the phase only
+    moves when several bars of evidence (detected downbeats, chord changes) agree."""
+    n, M = len(grid), meter
+    step = float(np.median(np.diff(grid)))
+    reward = np.zeros(n)
+    for d in downs:
+        i = int(np.argmin(np.abs(grid - d)))
+        if abs(grid[i] - d) < 0.3 * step:
+            reward[i] += 1.0
+    for i in range(1, n):
+        if chords[i] != chords[i - 1]:
+            reward[i] += 0.5
+    JUMP = 3.0
+    S = M + 1  # positions 0..M-1, plus M = an extra (5th in 4/4) beat
+    score = np.full((n, S), -np.inf)
+    back = np.zeros((n, S), int)
+    score[0, :M] = 0.0
+    score[0, 0] = reward[0]
+    for i in range(1, n):
+        prev = score[i - 1]
+        for pos in range(S):
+            cands = []
+            if pos == 0:
+                cands.append((prev[M - 1], M - 1))           # normal bar
+                cands.append((prev[M], M))                   # after a long bar
+                cands += [(prev[q] - JUMP, q) for q in range(M - 1)]  # a short bar
+            elif pos == M:
+                cands.append((prev[M - 1] - JUMP, M - 1))    # a long bar
+            else:
+                cands.append((prev[pos - 1], pos - 1))
+            v, q = max(cands)
+            score[i, pos] = v + (reward[i] if pos == 0 else 0.0)
+            back[i, pos] = q
+    pos = int(np.argmax(score[-1]))
+    states = [pos]
+    for i in range(n - 1, 0, -1):
+        pos = back[i, pos]
+        states.append(pos)
+    states.reverse()
+    return [i for i, st in enumerate(states) if st == 0]
+
+
+def beat_grid(beats: np.ndarray, downbeats: np.ndarray, start: float, end: float,
+              segs: list) -> tuple[np.ndarray, list[int]]:
+    """Turn the model's beats and downbeats into a regular grid: (beat times, downbeat indices).
+
+    The beat model (without its DBN smoothing) flips between the real beat and half, double or
+    triple speed for whole sections, and adds the odd stray beat; its downbeats can be steady
+    (4 Non Blondes) or very noisy (AC/DC). So: (1) the beat level is the one covering most of
+    the song's time, and sections at a multiple of it are folded onto it, while a real tempo
+    change is kept; (2) the meter comes from the detected downbeats; (3) bar lines are chosen
+    on that grid by _bar_lines. Beats before `start` (e.g. a click before the song) are dropped."""
+    beats = np.sort(np.asarray(beats, float))
+    beats = beats[(beats >= start - 0.1) & (beats <= end + 0.1)]
+    downs = np.sort(np.asarray(downbeats, float))
+    downs = downs[(downs >= start - 0.1) & (downs <= end + 0.1)]
+    if len(beats) < 8:
+        return beats, [int(np.argmin(np.abs(beats - d))) for d in downs] if len(beats) else []
+
+    iv = np.diff(beats)
+    mid = (beats[:-1] + beats[1:]) / 2
+    local = np.array([np.median(iv[np.abs(mid - t) < 6]) for t in mid])  # local beat spacing
+    order = np.argsort(local)
+    cum = np.cumsum(iv[order])
+    ref = float(local[order][np.searchsorted(cum, cum[-1] / 2)])     # time-weighted median level
+
+    def build(level: float) -> tuple[np.ndarray, float]:
+        fold = np.array([min((1 / 3, 1 / 2, 1, 2, 3), key=lambda c: abs(np.log(L * c / level))) for L in local])
+        target = local * fold
+        # Smooth the target a little so one odd window can't jolt the grid.
+        tgt = np.array([np.median(target[np.abs(mid - t) < 4]) for t in mid])
+
+        def period(t: float) -> float:
+            return float(tgt[min(int(np.searchsorted(mid, t)), len(tgt) - 1)])
+        grid = _track(beats, period, start, end)
+        return grid, float(np.median(np.diff(grid)))
+
+    grid, step = build(ref)
+    meter = _meter(grid, downs, step)
+    if meter == 2 and step > 0.6:         # 2 slow beats a bar: the real beat is twice as fast
+        grid, step = build(ref / 2)
+        meter = _meter(grid, downs, step)
+    while meter >= 8 and meter % 2 == 0:
+        meter //= 2
+    if meter < 3:
         meter = 4
-    detected = set(down)
-    out, i = [], down[0]
-    while i < n_beats:
-        snap = next((j for j in (i, i - 1, i + 1) if j in detected and (not out or j > out[-1])), i)
-        out.append(snap)
-        i = snap + meter
-    return out
+    chords = chords_per_beat(grid, segs, end)
+    return grid, _bar_lines(grid, downs, chords, meter)
 
 
 # ---------------------------------------------------------------- lyrics (LRCLIB)
@@ -274,15 +389,17 @@ def analyse(arg: str, title: str | None = None, artist_name: str | None = None, 
         print(f"[{vid}] {artist} - {track} ({duration:.0f}s); embeddable={info.get('playable_in_embed')}")
         print(f"[{vid}] detecting beats ...")
         beats, downbeats = detect_beats(wav)
-        print(f"[{vid}] {len(beats)} beats, {len(downbeats)} bars; detecting chords ...")
+        print(f"[{vid}] detecting chords ...")
         segs = detect_chords(wav)
+        start, end = audible_span(wav)
+        beats, down_idx = beat_grid(beats, downbeats, start, end, segs)
+        print(f"[{vid}] {len(beats)} beats, {len(down_idx)} bars (music {start:.1f}-{end:.1f}s)")
         chords = chords_per_beat(beats, segs, duration or segs[-1][1])
         print(f"[{vid}] detecting bass notes ...")
         bass = detect_bass(wav, beats, chords)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
-    down_idx = regular_bars(sorted({int(np.argmin(np.abs(beats - d))) for d in downbeats}), len(beats))
     bpm = round(60 / float(np.median(np.diff(beats))), 1) if len(beats) > 1 else None
     lyr = fetch_lyrics(artist, track, duration)
     print(f"[{vid}] lyrics: {'found' if lyr else 'not found'}")
