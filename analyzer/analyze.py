@@ -342,8 +342,13 @@ def beat_grid(beats: np.ndarray, downbeats: np.ndarray, start: float, end: float
 
     grid, step = build(ref)
     meter = _meter(grid, downs, step)
-    if meter == 2 and step > 0.6:         # 2 slow beats a bar: the real beat is twice as fast
-        grid, step = build(ref / 2)
+    if meter == 2 and step > 0.6:
+        # 2 slow beats a bar: the real beat is faster. Split each beat in two (2/4, 4/4), or in
+        # three when the music is compound (6/8, e.g. a slow doo-wop or waltz feel). The model's
+        # own faster sections tell which: it plays beats at a third or a half of the slow one.
+        def share(div: int) -> float:
+            return float(iv[np.abs(np.log(local * div / ref)) < 0.15].sum())
+        grid, step = build(ref / (3 if share(3) > share(2) else 2))
         meter = _meter(grid, downs, step)
     while meter >= 8 and meter % 2 == 0:
         meter //= 2
