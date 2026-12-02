@@ -388,6 +388,15 @@ def fetch_lyrics(artist: str, track: str, duration: float) -> dict | None:
     return None
 
 
+def song_bpm(beats, down_idx) -> float | None:
+    """Tempo as a player counts it. In 6/8 (6 grid beats a bar) the grid beats are eighth notes,
+    so count the dotted-quarter beat: 2 a bar, 3 grid beats each."""
+    if len(beats) < 2:
+        return None
+    per_beat = 3 if len(down_idx) > 2 and int(np.median(np.diff(down_idx))) == 6 else 1
+    return round(60 / (float(np.median(np.diff(beats))) * per_beat), 1)
+
+
 # ---------------------------------------------------------------- main
 def analyse(arg: str, title: str | None = None, artist_name: str | None = None, to_file: bool = False) -> None:
     vid = video_id(arg)
@@ -413,7 +422,7 @@ def analyse(arg: str, title: str | None = None, artist_name: str | None = None, 
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
-    bpm = round(60 / float(np.median(np.diff(beats))), 1) if len(beats) > 1 else None
+    bpm = song_bpm(beats, down_idx)
     lyr = fetch_lyrics(artist, track, duration)
     print(f"[{vid}] lyrics: {'found' if lyr else 'not found'}")
 
