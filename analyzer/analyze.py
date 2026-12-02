@@ -325,13 +325,21 @@ def beat_grid(beats: np.ndarray, downbeats: np.ndarray, start: float, end: float
     iv = np.diff(beats)
     mid = (beats[:-1] + beats[1:]) / 2
     local = np.array([np.median(iv[np.abs(mid - t) < 6]) for t in mid])  # local beat spacing
-    order = np.argsort(local)
-    cum = np.cumsum(iv[order])
-    ref = float(local[order][np.searchsorted(cum, cum[-1] / 2)])     # time-weighted median level
+    # A window is steady when most of its beats sit at its median spacing. Where the model flips
+    # between levels (0.3 s and 0.9 s beats mixed), the median is a level that isn't in the music.
+    steady = np.array([np.mean(np.abs(np.log(iv[w] / L)) < 0.12) >= 0.7
+                       for w, L in ((np.abs(mid - t) < 6, L) for t, L in zip(mid, local))])
+    if iv[steady].sum() < 0.25 * iv.sum():
+        steady[:] = True
+    order = np.argsort(local[steady])
+    cum = np.cumsum(iv[steady][order])
+    ref = float(local[steady][order][np.searchsorted(cum, cum[-1] / 2)])  # time-weighted median level
 
     def build(level: float) -> tuple[np.ndarray, float]:
         fold = np.array([min((1 / 3, 1 / 2, 1, 2, 3), key=lambda c: abs(np.log(L * c / level))) for L in local])
         target = local * fold
+        # Unsteady windows: carry the tempo over from the steady ones on either side.
+        target = np.interp(mid, mid[steady], target[steady])
         # Smooth the target a little so one odd window can't jolt the grid.
         tgt = np.array([np.median(target[np.abs(mid - t) < 4]) for t in mid])
 
@@ -347,7 +355,7 @@ def beat_grid(beats: np.ndarray, downbeats: np.ndarray, start: float, end: float
         # three when the music is compound (6/8, e.g. a slow doo-wop or waltz feel). The model's
         # own faster sections tell which: it plays beats at a third or a half of the slow one.
         def share(div: int) -> float:
-            return float(iv[np.abs(np.log(local * div / ref)) < 0.15].sum())
+            return float(iv[steady & (np.abs(np.log(local * div / ref)) < 0.15)].sum())
         grid, step = build(ref / (3 if share(3) > share(2) else 2))
         meter = _meter(grid, downs, step)
     while meter >= 8 and meter % 2 == 0:
