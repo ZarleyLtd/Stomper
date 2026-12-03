@@ -154,6 +154,8 @@ button { font: inherit; color: inherit; }
 .tap-pad.one { flex: 2; color: var(--accent); border-color: var(--accent); }
 .tap-pad.hit { animation: tap-hit .15s ease-out; }
 @keyframes tap-hit { from { background: var(--accent); color: var(--accent-ink); } }
+.tap-read { margin-top: 8px; font-size: 13px; line-height: 1.45; font-variant-numeric: tabular-nums; }
+#tapThem { color: var(--muted); }
 .tap-foot { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .tap-status { flex: 1; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .tap-foot .pill { padding: 6px 14px; }

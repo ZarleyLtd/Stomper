@@ -1,4 +1,4 @@
-var CACHE = 'stomper-shell-v12';
+var CACHE = 'stomper-shell-v13';
 var API_ORIGIN = 'https://yzyipxvlsoxfphwobfkb.supabase.co';
 var SHELL = [
   './',

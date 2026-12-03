@@ -204,15 +204,21 @@
    *  only used for sharp/flat spelling; it isn't reliable enough to show. */
   function showMeta(i) {
     if (!st.song) { st.metaSection = null; $('meta').textContent = 'Not analysed yet: lyrics only'; return; }
-    const s = sectionAt(i);
-    st.metaSection = s;
-    // A "?" after the tempo or time signature: the analyser wasn't sure (gridCheck.doubts),
-    // unless someone's tap hint set this section.
-    const doubts = s.hint ? [] : (st.song.gridCheck && st.song.gridCheck.doubts) || [];
-    const unsure = (...kinds) => (kinds.some((k) => doubts.includes(k)) ? '?' : '');
-    const parts = [st.song.artist, st.song.title, `${s.bpm || '?'} bpm${unsure('level', 'split', 'unsteady')}`];
-    if (s.timeSig) parts.push(s.timeSig + unsure('meter', 'split'));
+    const r = reading(i);
+    st.metaSection = r.section;
+    const parts = [st.song.artist, st.song.title, `${r.bpm || '?'} bpm${r.bpmUnsure ? '?' : ''}`];
+    if (r.timeSig) parts.push(r.timeSig + (r.sigUnsure ? '?' : ''));
     $('meta').textContent = parts.join(' · ');
+  }
+
+  /** The analyser's tempo and time signature at beat i, and whether it was unsure of each: a "?"
+   *  comes from gridCheck.doubts, unless someone's tap hint set this section. */
+  function reading(i) {
+    const s = sectionAt(i);
+    const doubts = s.hint ? [] : (st.song.gridCheck && st.song.gridCheck.doubts) || [];
+    const has = (...kinds) => kinds.some((k) => doubts.includes(k));
+    return { section: s, bpm: s.bpm, timeSig: s.timeSig,
+      bpmUnsure: has('level', 'split', 'unsteady'), sigUnsure: has('meter', 'split') };
   }
 
   // ---------------------------------------------------------------- beat grid
@@ -392,6 +398,7 @@
     window.TapHint.open({
       time: () => (playing() ? now() : null),
       position: () => (playerReady ? now() : 0),
+      analysis: (t) => (st.song && st.song.beats.length ? reading(Math.max(0, beatAt(t))) : null),
       send: sendTapHint,
     });
     btn.setAttribute('aria-pressed', 'true');

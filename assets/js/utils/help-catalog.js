@@ -85,6 +85,10 @@ window.StomperHelpCatalog = {
       title: 'Time signature',
       body: 'Pick the time signature of the part that is playing. If it changes during the song, pick the new one where it changes (a few seconds late is fine). In 6/8 and 12/8 the beat you count is the dotted quarter: two beats a bar in 6/8, four in 12/8.'
     },
+    'player.tapRead': {
+      title: 'Your taps and the analyser',
+      body: 'The first line is what your taps say: tempo, beats from one 1 to the next (and the time signature that fits), and how steady you are. The second is what the analyser has for the part playing now, with a ? where it was unsure. Taps alone cannot tell 6/8 from 2/4, or 4/4 from 12/8, so pick the time signature too. If you go back and tap a part again, your new taps replace the old ones there.'
+    },
     'player.tapOne': {
       title: '1',
       body: 'Tap this instead of Beat on the first beat of each bar. It counts as a beat too, and tells the analyser where the bars start.'

@@ -92,6 +92,8 @@ From beat timing alone, the analyser can't always tell 6/8 from 2/4, or a swung 
 
 The beats themselves still come from the model, so small slips in the taps don't move them.
 
+While tapping, the panel shows what your taps say (tempo, beats from one **1** to the next with the time signatures that fit, and how steady you are) and the analyser's current reading for the part playing. Missed beats and pauses are left out of the tempo. Going back and tapping a part again replaces your earlier taps over the stretch you re-tap, so the two sets don't mix.
+
 ## Add a list of songs (batch)
 
 ```
