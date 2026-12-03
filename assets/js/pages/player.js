@@ -174,7 +174,7 @@
     st.shapes = st.song
       ? window.Music.beatShapes(chords, st.song.bass, st.song.downbeats, st.capo, st.simple, tonic)
       : [];
-    $('capoVal').textContent = st.capo === 0 ? 'none' : 'fret ' + st.capo;
+    $('capoVal').textContent = st.capo === 0 ? 'no capo' : 'capo ' + st.capo;
     showMeta(Math.max(0, st.beatIdx));
     $('simpleBtn').setAttribute('aria-pressed', st.simple);
     const best = window.Music.bestCapo(chords, st.simple);
@@ -395,6 +395,7 @@
       send: sendTapHint,
     });
     btn.setAttribute('aria-pressed', 'true');
+    $('tapPanel').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); // short screens: bring it into view
   }
 
   /** Send the hint; the song is queued to be analysed again with it. Resolves true when sent. */

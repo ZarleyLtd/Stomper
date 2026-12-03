@@ -1,4 +1,4 @@
-var CACHE = 'stomper-shell-v11';
+var CACHE = 'stomper-shell-v12';
 var API_ORIGIN = 'https://yzyipxvlsoxfphwobfkb.supabase.co';
 var SHELL = [
   './',
@@ -51,7 +51,9 @@ self.addEventListener('fetch', function (event) {
   if (event.request.method !== 'GET') return;
   var isApi = url.origin === API_ORIGIN && url.pathname.indexOf('/functions/v1/stomper-api') === 0;
   if (url.origin !== self.location.origin && !isApi) return;
-  event.respondWith(fetch(event.request).then(function (response) {
+  // cache: 'no-cache' revalidates with the server instead of taking the browser's HTTP cache (GitHub
+  // Pages lets it keep files 10 minutes), so a new index.html never runs with an old script.
+  event.respondWith(fetch(event.request, { cache: 'no-cache' }).then(function (response) {
     if (response.ok && (isApi || !url.search)) { // not one entry per shared link (?text=…)
       var copy = response.clone();
       caches.open(CACHE).then(function (cache) { cache.put(event.request, copy); });
