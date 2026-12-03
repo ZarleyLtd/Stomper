@@ -34,6 +34,7 @@ import torch
 HERE = Path(__file__).resolve().parent
 BTC_DIR = HERE / "vendor" / "BTC"
 SONGS_DIR = HERE.parent / "songs"
+CACHE_DIR = HERE / "cache"  # raw model output per song (git-ignored), for evaluate.py
 sys.path.insert(0, str(BTC_DIR))
 
 UA = "Stomper/0.1 (personal hobby project)"
@@ -254,14 +255,20 @@ def _track(beats: np.ndarray, period, start: float, end: float) -> np.ndarray:
     return np.array(out)
 
 
-def _meter(grid: np.ndarray, downs: np.ndarray, step: float) -> int:
-    """Beats per bar: the bar length (in grid beats) the detected downbeats agree on most."""
+def _meter(grid: np.ndarray, downs: np.ndarray, step: float) -> tuple[int, float]:
+    """Beats per bar: the bar length (in grid beats) the detected downbeats agree on most, and how
+    much they agree: the share of the beats covered by gaps of 2..8 beats that fit that bar length
+    (a gap of a whole number of bars, e.g. 8 in 4/4 where the model missed a downbeat, fits).
+    0 = no evidence."""
     idx = sorted({int(np.argmin(np.abs(grid - d))) for d in downs if abs(grid - d).min() < 0.3 * step})
     weight: dict[int, int] = {}
     for L in np.diff(idx):
         if 2 <= L <= 8:
             weight[int(L)] = weight.get(int(L), 0) + int(L)
-    return max(weight, key=weight.get) if weight else 4
+    if not weight:
+        return 4, 0.0
+    best = max(weight, key=weight.get)
+    return best, sum(w for L, w in weight.items() if L % best == 0) / sum(weight.values())
 
 
 def _bar_lines(grid: np.ndarray, downs: np.ndarray, chords: list[str], meter: int) -> list[int]:
@@ -309,9 +316,33 @@ def _bar_lines(grid: np.ndarray, downs: np.ndarray, chords: list[str], meter: in
     return [i for i, st in enumerate(states) if st == 0]
 
 
+def _time_sig(meter: int) -> str:
+    """Grid beats per bar -> time signature. 6 grid beats are eighth notes (two dotted-quarter beats)."""
+    return {3: "3/4", 4: "4/4", 6: "6/8"}.get(meter, f"{meter}/4")
+
+
+# Confidence limits: below these, the matching doubt is reported (shown as "?" in the app).
+# First guesses; tune them with evaluate.py against the hand-checked songs in eval/truth.tsv.
+MIN_STEADY = 0.5        # share of the song where the model's beats are evenly spaced
+MIN_LEVEL_SHARE = 0.6   # share of the steady part that is at the chosen beat level (else maybe half/double)
+MIN_SPLIT_EVIDENCE = 0.05  # share of the song where the model's faster beats show 2 vs 3 subdivisions
+MAX_SPLIT_RATIO = 0.6   # runner-up / winner of those two; near 1 = coin flip between 4/4 and 6/8
+MIN_METER_AGREE = 0.6   # share of detected downbeat gaps that agree on the bar length
+MIN_BAR_FIT = 0.5       # share of detected downbeats that land on the chosen bar lines
+
+DOUBT_TEXT = {
+    "unsteady": "the beats are uneven for much of the song",
+    "level": "the tempo may be double or half",
+    "split": "it may be 6/8 rather than 4/4 (or the other way round)",
+    "meter": "the downbeats disagree on the bar length",
+    "bars": "many downbeats fall off the bar lines",
+}
+
+
 def beat_grid(beats: np.ndarray, downbeats: np.ndarray, start: float, end: float,
-              segs: list) -> tuple[np.ndarray, list[int]]:
-    """Turn the model's beats and downbeats into a regular grid: (beat times, downbeat indices).
+              segs: list) -> tuple[np.ndarray, list[int], dict]:
+    """Turn the model's beats and downbeats into a regular grid: (beat times, downbeat indices, check),
+    where check holds the time signature and how sure each guess was (see grid_check).
 
     The beat model (without its DBN smoothing) flips between the real beat and half, double or
     triple speed for whole sections, and adds the odd stray beat; its downbeats can be steady
@@ -324,7 +355,8 @@ def beat_grid(beats: np.ndarray, downbeats: np.ndarray, start: float, end: float
     downs = np.sort(np.asarray(downbeats, float))
     downs = downs[(downs >= start - 0.1) & (downs <= end + 0.1)]
     if len(beats) < 8:
-        return beats, [int(np.argmin(np.abs(beats - d))) for d in downs] if len(beats) else []
+        idx = [int(np.argmin(np.abs(beats - d))) for d in downs] if len(beats) else []
+        return beats, idx, {"timeSig": "4/4", "doubts": ["unsteady"]}
 
     iv = np.diff(beats)
     mid = (beats[:-1] + beats[1:]) / 2
@@ -333,7 +365,8 @@ def beat_grid(beats: np.ndarray, downbeats: np.ndarray, start: float, end: float
     # between levels (0.3 s and 0.9 s beats mixed), the median is a level that isn't in the music.
     steady = np.array([np.mean(np.abs(np.log(iv[w] / L)) < 0.12) >= 0.7
                        for w, L in ((np.abs(mid - t) < 6, L) for t, L in zip(mid, local))])
-    if iv[steady].sum() < 0.25 * iv.sum():
+    steady_share = float(iv[steady].sum() / iv.sum())
+    if steady_share < 0.25:
         steady[:] = True
     order = np.argsort(local[steady])
     cum = np.cumsum(iv[steady][order])
@@ -352,22 +385,58 @@ def beat_grid(beats: np.ndarray, downbeats: np.ndarray, start: float, end: float
         grid = _track(beats, period, start, end)
         return grid, float(np.median(np.diff(grid)))
 
+    # How much of the steady part is at the chosen level. Low when the model spends long
+    # stretches at double or half speed, so the level choice could have gone the other way.
+    level_share = float(iv[steady & (np.abs(np.log(local / ref)) < 0.15)].sum() / iv[steady].sum())
     grid, step = build(ref)
-    meter = _meter(grid, downs, step)
+    meter, meter_agree = _meter(grid, downs, step)
+    split = None
     if meter == 2 and step > 0.6:
         # 2 slow beats a bar: the real beat is faster. Split each beat in two (2/4, 4/4), or in
         # three when the music is compound (6/8, e.g. a slow doo-wop or waltz feel). The model's
         # own faster sections tell which: it plays beats at a third or a half of the slow one.
         def share(div: int) -> float:
             return float(iv[steady & (np.abs(np.log(local * div / ref)) < 0.15)].sum())
-        grid, step = build(ref / (3 if share(3) > share(2) else 2))
-        meter = _meter(grid, downs, step)
+        s2, s3 = share(2), share(3)
+        by = 3 if s3 > s2 else 2
+        split = {"by": by, "share2": round(float(s2 / iv.sum()), 3), "share3": round(float(s3 / iv.sum()), 3)}
+        grid, step = build(ref / by)
+        meter, meter_agree = _meter(grid, downs, step)
     while meter >= 8 and meter % 2 == 0:
         meter //= 2
     if meter < 3:
         meter = 4
     chords = chords_per_beat(grid, segs, end)
-    return grid, _bar_lines(grid, downs, chords, meter)
+    bars = _bar_lines(grid, downs, chords, meter)
+
+    # Share of the model's downbeats (those near a grid beat) that the chosen bar lines kept.
+    near = [int(np.argmin(np.abs(grid - d))) for d in downs if np.abs(grid - d).min() < 0.3 * step]
+    bar_set = set(bars)
+    bar_fit = sum(i in bar_set for i in near) / len(near) if near else 0.0
+
+    doubts = []
+    if steady_share < MIN_STEADY:
+        doubts.append("unsteady")
+    if level_share < MIN_LEVEL_SHARE:
+        doubts.append("level")
+    if split:
+        hi, lo = max(split["share2"], split["share3"]), min(split["share2"], split["share3"])
+        if hi < MIN_SPLIT_EVIDENCE or lo > MAX_SPLIT_RATIO * hi:
+            doubts.append("split")
+    if meter_agree < MIN_METER_AGREE:
+        doubts.append("meter")
+    if bar_fit < MIN_BAR_FIT:
+        doubts.append("bars")
+    check = {
+        "timeSig": _time_sig(meter),
+        "steady": round(steady_share, 3),
+        "levelShare": round(level_share, 3),
+        "meterAgree": round(meter_agree, 3),
+        "barFit": round(bar_fit, 3),
+        "split": split,
+        "doubts": doubts,
+    }
+    return grid, bars, check
 
 
 # ---------------------------------------------------------------- lyrics (LRCLIB)
@@ -392,13 +461,65 @@ def fetch_lyrics(artist: str, track: str, duration: float) -> dict | None:
     return None
 
 
-def song_bpm(beats, down_idx) -> float | None:
-    """Tempo as a player counts it. In 6/8 (6 grid beats a bar) the grid beats are eighth notes,
-    so count the dotted-quarter beat: 2 a bar, 3 grid beats each."""
+def song_bpm(beats, time_sig: str) -> float | None:
+    """Tempo as a player counts it. In 6/8, 9/8 and 12/8 the grid beats are eighth notes, so count
+    the dotted-quarter beat (3 grid beats each)."""
     if len(beats) < 2:
         return None
-    per_beat = 3 if len(down_idx) > 2 and int(np.median(np.diff(down_idx))) == 6 else 1
+    per_beat = 3 if time_sig in ("6/8", "9/8", "12/8") else 1
     return round(60 / (float(np.median(np.diff(beats))) * per_beat), 1)
+
+
+# ---------------------------------------------------------------- raw model output cache
+# The models (download + Beat This! + BTC) take minutes per song; the grid logic after them takes
+# well under a second. Keeping the raw output lets evaluate.py re-run the grid on many songs quickly.
+def save_raw(raw: dict) -> None:
+    CACHE_DIR.mkdir(exist_ok=True)
+    (CACHE_DIR / f"{raw['id']}.json").write_text(json.dumps(raw, separators=(",", ":")), encoding="utf-8")
+
+
+def load_raw(vid: str) -> dict | None:
+    p = CACHE_DIR / f"{vid}.json"
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+
+
+def detect(vid: str, work: Path) -> tuple[dict, dict, Path]:
+    """Download the song and run the models: (YouTube info, raw output, wav). The raw output
+    (beats, downbeats, chord segments, audible span) is also saved to the cache."""
+    print(f"[{vid}] downloading audio ...")
+    info, wav = download(vid, work)
+    print(f"[{vid}] detecting beats ...")
+    beats, downbeats = detect_beats(wav)
+    print(f"[{vid}] detecting chords ...")
+    segs = detect_chords(wav)
+    start, end = audible_span(wav)
+    raw = {
+        "id": vid, "duration": float(info.get("duration") or 0), "start": start, "end": end,
+        "beats": [round(float(b), 4) for b in beats], "downbeats": [round(float(d), 4) for d in downbeats],
+        "segs": [[round(s0, 4), round(s1, 4), lab] for s0, s1, lab in segs],
+        "models": {"beats": "Beat This! final0", "chords": "BTC large-vocabulary"},
+        "detectedAt": time.strftime("%Y-%m-%d %H:%M"),
+    }
+    save_raw(raw)
+    return info, raw, wav
+
+
+def fetch_raw(vid: str) -> dict:
+    """Run the models for a song only to fill the cache (nothing is saved to the library)."""
+    work = Path(tempfile.mkdtemp(prefix="stomper-"))
+    try:
+        return detect(vid, work)[1]
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def grid_from_raw(raw: dict) -> tuple[np.ndarray, list[int], list[str], dict]:
+    """The grid steps after the models: (beat times, downbeat indices, chord per beat, check)."""
+    segs = [tuple(s) for s in raw["segs"]]
+    beats, down_idx, check = beat_grid(np.array(raw["beats"]), np.array(raw["downbeats"]),
+                                       raw["start"], raw["end"], segs)
+    chords = chords_per_beat(beats, segs, raw["duration"] or segs[-1][1])
+    return beats, down_idx, chords, check
 
 
 # ---------------------------------------------------------------- main
@@ -407,26 +528,21 @@ def analyse(arg: str, title: str | None = None, artist_name: str | None = None, 
     t0 = time.time()
     work = Path(tempfile.mkdtemp(prefix="stomper-"))
     try:
-        print(f"[{vid}] downloading audio ...")
-        info, wav = download(vid, work)
+        info, raw, wav = detect(vid, work)
         artist, track = artist_and_track(info)
         artist, track = artist_name or artist, title or track
-        duration = float(info.get("duration") or 0)
+        duration = raw["duration"]
         print(f"[{vid}] {artist} - {track} ({duration:.0f}s); embeddable={info.get('playable_in_embed')}")
-        print(f"[{vid}] detecting beats ...")
-        beats, downbeats = detect_beats(wav)
-        print(f"[{vid}] detecting chords ...")
-        segs = detect_chords(wav)
-        start, end = audible_span(wav)
-        beats, down_idx = beat_grid(beats, downbeats, start, end, segs)
-        print(f"[{vid}] {len(beats)} beats, {len(down_idx)} bars (music {start:.1f}-{end:.1f}s)")
-        chords = chords_per_beat(beats, segs, duration or segs[-1][1])
+        beats, down_idx, chords, check = grid_from_raw(raw)
+        doubts = ", ".join(DOUBT_TEXT[d] for d in check["doubts"]) or "none"
+        print(f"[{vid}] {len(beats)} beats, {len(down_idx)} bars, {check['timeSig']} "
+              f"(music {raw['start']:.1f}-{raw['end']:.1f}s); doubts: {doubts}")
         print(f"[{vid}] detecting bass notes ...")
         bass = detect_bass(wav, beats, chords)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
-    bpm = song_bpm(beats, down_idx)
+    bpm = song_bpm(beats, check["timeSig"])
     lyr = fetch_lyrics(artist, track, duration)
     print(f"[{vid}] lyrics: {'found' if lyr else 'not found'}")
 
@@ -434,6 +550,9 @@ def analyse(arg: str, title: str | None = None, artist_name: str | None = None, 
         "id": vid, "title": track, "artist": artist, "duration": duration, "bpm": bpm,
         "beats": [round(float(b), 3) for b in beats],
         "downbeats": down_idx,
+        "timeSig": check["timeSig"],
+        # How sure the beat grid is; "doubts" lists what may be wrong (see DOUBT_TEXT, evaluate.py)
+        "gridCheck": {k: v for k, v in check.items() if k != "timeSig"},
         "chords": chords,
         # bass pitch class (0=C .. 11=B) per beat when the chord is an inversion (e.g. C/E), else -1
         "bass": bass,

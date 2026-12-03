@@ -87,7 +87,7 @@ window.StomperHelpCatalog = {
     },
     'player.meta': {
       title: 'Song details',
-      body: 'Artist, title and tempo in beats per minute, from the analysis. Songs that have not been analysed say so here.'
+      body: 'Artist, title, tempo in beats per minute and time signature, from the analysis. A ? after the tempo or time signature means the analysis was unsure: it may be double or half speed, or 6/8 rather than 4/4. Songs that have not been analysed say so here.'
     },
     'player.notAnalysed': {
       title: 'Not analysed yet',

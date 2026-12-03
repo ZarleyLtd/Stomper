@@ -176,7 +176,12 @@
     $('capoVal').textContent = st.capo === 0 ? 'none' : 'fret ' + st.capo;
     if (st.song) {
       // The key estimate is only used for sharp/flat spelling; it isn't reliable enough to show.
-      $('meta').textContent = `${st.song.artist} · ${st.song.title} · ${st.song.bpm || '?'} bpm`;
+      // A "?" after the tempo or time signature: the analyser wasn't sure (gridCheck.doubts).
+      const doubts = (st.song.gridCheck && st.song.gridCheck.doubts) || [];
+      const unsure = (...kinds) => (kinds.some((k) => doubts.includes(k)) ? '?' : '');
+      const parts = [st.song.artist, st.song.title, `${st.song.bpm || '?'} bpm${unsure('level', 'split', 'unsteady')}`];
+      if (st.song.timeSig) parts.push(st.song.timeSig + unsure('meter', 'split'));
+      $('meta').textContent = parts.join(' · ');
     } else {
       $('meta').textContent = 'Not analysed yet: lyrics only';
     }

@@ -8,3 +8,6 @@ supabase/.temp/
 analyzer/.env
 # Personal batch lists and logs
 analyzer/batch/
+# Raw model output per song and the last evaluate.py scores (local only)
+analyzer/cache/
+analyzer/eval/last-run.json

@@ -62,6 +62,21 @@ analyzer\.venv\Scripts\python.exe analyzer\reanalyse.py --all
 
 This re-runs the analysis and keeps each song's stored title and artist, and favourites are unaffected. `--all` goes through the whole library at about 40 seconds a song, including the pause between YouTube downloads. It can be resumed: finished songs are listed in `analyzer\batch\reanalyse.done` and skipped next time. Delete that file to start a fresh pass.
 
+## Check tempo and time signature against hand-checked songs
+
+Every analysis saves the models' raw output to `analyzer\cache\<id>.json` (git-ignored). `evaluate.py` re-runs only the beat-grid step on that output, which takes seconds instead of minutes per song, so you can change `beat_grid` in `analyze.py` and see straight away which songs it fixes or breaks.
+
+```
+analyzer\.venv\Scripts\python.exe analyzer\evaluate.py             score the songs filled in below
+analyzer\.venv\Scripts\python.exe analyzer\evaluate.py --fetch     run the models for checked songs not cached yet, then score
+analyzer\.venv\Scripts\python.exe analyzer\evaluate.py --doubts    list cached songs the analyser is unsure about
+analyzer\.venv\Scripts\python.exe analyzer\evaluate.py --template  add new library songs to the answers file
+```
+
+The answers are in `analyzer\eval\truth.tsv`, which has one row per library song. Fill in `bpm` and `timeSig`, and optionally the times in seconds of a few bars' first beat (`downbeats`), from a source a person has checked: the free first page of the sheet music on Musicnotes or Sheet Music Direct, Songsterr or Hooktheory. Don't use BPM databases such as Tunebat or SongBPM, because they make the same double-or-half-tempo and 6/8 mistakes as the analyser. Write the tempo the way a player counts it: quarter notes in 4/4 and 3/4, dotted quarters in 6/8 and 12/8. Each run is compared with the previous one, and songs that changed are marked `FIXED` or `BROKEN`.
+
+Each analysed song also stores its `timeSig` and a `gridCheck` saying how sure the beat grid is. When a value is below one of the limits defined just above `beat_grid` in `analyze.py`, the song gets a "doubt", and the app shows a **?** after the tempo or the time signature. The limits are first guesses. Use the `Doubts:` line of the evaluation to tune them: ideally every wrong song is flagged and few right songs are. Songs analysed before this change have no cache and no `gridCheck`. `reanalyse.py --all` fills in both.
+
 ## Add a list of songs (batch)
 
 ```
