@@ -72,13 +72,14 @@ def mark_failed(vid: str, error: str) -> None:
     _post({"action": "queueFailed", "id": vid, "error": error[:500]})
 
 
-def get_hint(vid: str) -> dict | None:
-    """The latest tap hint people sent from the app for this song: {taps, ones, sigs}, or None."""
-    return _post({"action": "hints", "id": vid}).get("hint")
+def get_hints(vid: str) -> list[dict]:
+    """The tap hints in use for this song, oldest first (from the latest Clear on): [{taps, ones, sigs}].
+    Combine them with analyze.merge_hints."""
+    return _post({"action": "hints", "id": vid})["hints"]
 
 
 def all_hints() -> list[dict]:
-    """The latest tap hint of every song that has one: [{id, hint, created_at, handle}]."""
+    """The tap hints in use for every song with any, oldest first: [{id, hint, created_at, handle}]."""
     return _post({"action": "hints"})["hints"]
 
 

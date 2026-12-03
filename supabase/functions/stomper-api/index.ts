@@ -11,12 +11,13 @@
  *   POST { action: "invite", key, isAdmin?, label? }   -> { code }  (bootstraps the first admin)
  *   POST { action: "queue",  key }                     -> { queue: [{ id, title, artist }] }  (songs waiting)
  *   POST { action: "queueFailed", key, id, error }
- *   POST { action: "hints",  key, id? }                -> { hint } for one song, or { hints: [...] } (latest per song)
+ *   POST { action: "hints",  key, id? }                -> { hints: [hint] } for one song, or { hints: [{ id, hint, ... }] }
+ *                                                        (the hints in use: from the latest reset on, oldest first)
  *
  * Search (see search.ts, anyone): searchSongs { q } -> { results: [{ id, title, channel, duration, thumb, status }] }
  * Analyzer queue (see queue.ts): requestSong { token, id, title?, artist? } -> { status } (any signed-in account);
  *   admins: listQueue, removeRequest { id }, retryRequest { id }
- * Tap hints (see queue.ts): sendHint { token, id, hint: { taps, ones, sigs } } -> { status } (any signed-in
+ * Tap hints (see queue.ts): sendHint { token, id, hint: { taps, ones, sigs }, reset? } -> { status } (any signed-in
  *   account; the song must be analysed; it is queued again for re-analysis with the hint)
  *
  * User accounts (Connect-style, see accounts.ts). The browser POSTs a JSON string as text/plain:

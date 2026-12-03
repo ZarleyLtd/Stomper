@@ -238,7 +238,11 @@ def import_hints() -> None:
     """Tap hints people sent in the app are hand-checked answers too: fill in the time signature
     (and the tempo, from the taps, when the time signature doesn't change) of rows still blank."""
     from stomper_api import all_hints
-    hints = {h["id"]: h for h in all_hints()}
+    hints: dict[str, dict] = {}
+    for r in all_hints():  # oldest first: combine each song's hints; the newest gives the source
+        hints.setdefault(r["id"], {"rows": []})["rows"].append(r)
+    for vid, h in hints.items():
+        h.update(h["rows"][-1], hint=analyze.merge_hints([r["hint"] for r in h["rows"]]) or {})
     lines = TRUTH.read_text(encoding="utf-8").splitlines()
     n = 0
     for k, ln in enumerate(lines):

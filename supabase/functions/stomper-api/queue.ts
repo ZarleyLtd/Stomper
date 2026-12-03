@@ -101,7 +101,8 @@ function times(v: unknown, max: number, limit: number): number[] {
 }
 
 /** Connected users: a tap hint for an analysed song ({ taps, ones, sigs } in the video's seconds).
- *  Saved, and the song is queued for re-analysis with its stored title and artist. */
+ *  Saved, and the song is queued for re-analysis with its stored title and artist. A song's hints are
+ *  combined; reset (the user pressed Clear) starts over, so earlier hints are no longer used. */
 export async function sendHint(sql: Sql, b: Record<string, unknown>) {
   const me = await requireSession(sql, b.token);
   const id = songId(b.id);
@@ -117,8 +118,8 @@ export async function sendHint(sql: Sql, b: Record<string, unknown>) {
   });
   if (taps.length < 6 && !sigs.length) throw new ApiError("Tap along for a few bars, or choose a time signature");
   await sql.begin(async (tx: Sql) => {
-    await tx`insert into stomper.hints (song_id, account_id, hint)
-             values (${id}, ${me.accountId}::uuid, ${tx.json({ taps, ones, sigs })})`;
+    await tx`insert into stomper.hints (song_id, account_id, hint, reset)
+             values (${id}, ${me.accountId}::uuid, ${tx.json({ taps, ones, sigs })}, ${b.reset === true})`;
     await tx`
       insert into stomper.requests (song_id, title, artist, requested_by)
       values (${id}, ${song.title}, ${song.artist}, ${me.accountId}::uuid)
@@ -127,16 +128,15 @@ export async function sendHint(sql: Sql, b: Record<string, unknown>) {
   return { status: "queued" };
 }
 
-/** Analyzer (write key): the latest hint for one song, or for every song with one (id omitted). */
+/** Analyzer (write key): the hints in use, oldest first (from the latest reset on), for one song
+ *  ({ hints: [hint] }) or for every song with any ({ hints: [{ id, hint, created_at, handle }] }). */
 export async function hints(sql: Sql, b: Record<string, unknown>) {
-  if (b.id != null) {
-    const [r] = await sql`
-      select hint from stomper.hints where song_id = ${songId(b.id)} order by created_at desc limit 1`;
-    return { hint: r ? r.hint : null };
-  }
   const rows = await sql`
-    select distinct on (h.song_id) h.song_id as id, h.hint, h.created_at, a.handle
+    select h.song_id as id, h.hint, h.created_at, a.handle
     from stomper.hints h left join stomper.accounts a on a.id = h.account_id
-    order by h.song_id, h.created_at desc`;
-  return { hints: rows };
+    where (${b.id == null} or h.song_id = ${b.id == null ? "" : songId(b.id)})
+      and h.created_at >= coalesce((select max(r.created_at) from stomper.hints r
+                                    where r.song_id = h.song_id and r.reset), '-infinity')
+    order by h.song_id, h.created_at, h.id`;
+  return { hints: b.id != null ? rows.map((r: Record<string, unknown>) => r.hint) : rows };
 }

@@ -99,7 +99,7 @@ window.StomperHelpCatalog = {
     },
     'player.tapClear': {
       title: 'Clear',
-      body: 'Forget the taps and time signatures so far and start again.'
+      body: 'Start again. Without Clear, each Send adds to the taps already sent for this song (newer taps win where they overlap), so you can tap different parts at different times. After Clear, your next Send replaces all earlier taps for this song, from anyone.'
     },
     'player.tapSend': {
       title: 'Send',

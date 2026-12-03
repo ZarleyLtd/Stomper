@@ -405,10 +405,11 @@
     $('tapPanel').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); // short screens: bring it into view
   }
 
-  /** Send the hint; the song is queued to be analysed again with it. Resolves true when sent. */
-  async function sendTapHint(hint) {
+  /** Send the hint; the song is queued to be analysed again with it, combined with earlier hints
+   *  unless reset (Clear was pressed). Resolves true when sent. */
+  async function sendTapHint(hint, reset) {
     try {
-      await window.Account.call('sendHint', { id: st.id, hint });
+      await window.Account.call('sendHint', { id: st.id, hint, reset: !!reset });
       $('tapBtn').setAttribute('aria-pressed', 'false');
       brief('Thanks! The song is queued to be analysed again with your taps', $('tapBtn'));
       return true;

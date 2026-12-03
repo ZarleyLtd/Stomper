@@ -9,7 +9,7 @@ so it appears in the app's Song Library on the next reload. No commit or push ne
 Every run also works through the queue (songs connected users queued in the app);
 a song that fails is marked failed with the error and the run moves on.
 A tap hint sent from the app (Fix the beat) queues an analysed song again; every analysis of a
-song uses its latest hint (see beat_grid).
+song uses its hints, combined (see merge_hints, beat_grid).
 --no-queue analyses only the songs named.
 --title / --artist override what YouTube reports (only with a single song).
 --file also writes ../songs/<videoId>.json locally instead of saving (for testing); it skips the queue.
@@ -721,11 +721,46 @@ def grid_from_raw(raw: dict, hint: dict | None = None) -> tuple[np.ndarray, list
     return beats, down_idx, chords, check
 
 
+HINT_BREAK_S = 2.5  # taps further apart than this are separate stretches (as in the app's tap panel)
+
+
+def merge_hints(hints: list[dict]) -> dict | None:
+    """Combine a song's tap hints, oldest first, into one (see beat_grid). Each newer hint replaces
+    the older taps and 1s over the stretches it tapped (runs of taps without a break), and the older
+    time-signature picks within its span (first to last tap or pick, picks 3 s early included);
+    everything outside is kept. None when there is nothing."""
+    taps: list[float] = []
+    ones: list[float] = []
+    sigs: list[list] = []
+    for h in hints:
+        ht = sorted(float(t) for t in h.get("taps") or [])
+        ho = sorted(float(t) for t in h.get("ones") or [])
+        hs = sorted([float(t), s] for t, s in h.get("sigs") or [])
+        runs: list[list[float]] = []
+        for t in sorted(ht + ho):
+            if runs and t - runs[-1][1] <= HINT_BREAK_S:
+                runs[-1][1] = t
+            else:
+                runs.append([t, t])
+
+        def tapped(t: float) -> bool:
+            return any(a - 0.1 <= t <= b + 0.3 for a, b in runs)
+        taps = [t for t in taps if not tapped(t)] + ht
+        ones = [t for t in ones if not tapped(t)] + ho
+        times = ht + ho + [t for t, _ in hs]
+        if hs:
+            lo, hi = min(times), max(times)
+            sigs = [m for m in sigs if not lo - 3 <= m[0] <= hi] + hs
+    if not (taps or ones or sigs):
+        return None
+    return {"taps": sorted(taps), "ones": sorted(ones), "sigs": sorted(sigs)}
+
+
 def song_hint(vid: str) -> dict | None:
-    """The latest tap hint people sent for the song from the app, if any (see beat_grid)."""
-    from stomper_api import get_hint
+    """The song's tap hints sent from the app, combined (see merge_hints, beat_grid), or None."""
+    from stomper_api import get_hints
     try:
-        return get_hint(vid)
+        return merge_hints(get_hints(vid))
     except (Exception, SystemExit) as e:  # no hint is fine: analyse without one
         print(f"[{vid}] hint lookup failed: {_why(e)}")
         return None

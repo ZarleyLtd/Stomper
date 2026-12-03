@@ -5,7 +5,9 @@
        time()       -> the video time while the song is playing, else null (paused, ad)
        position()   -> the video time even when paused (for picking a time signature before playing)
        analysis(t)  -> the analyser's reading at time t: { bpm, timeSig, bpmUnsure, sigUnsure } or null
-       send(hint)   -> Promise<boolean>, hint = { taps: [s], ones: [s], sigs: [[s, '6/8']] }
+       send(hint, reset) -> Promise<boolean>, hint = { taps: [s], ones: [s], sigs: [[s, '6/8']] };
+                    reset = Clear was pressed: this hint replaces all earlier ones for the song
+                    (otherwise the analyser combines them, newer taps winning where they overlap)
 
    Taps come in passes: a pass is a stretch tapped without going back or stopping for long. Going
    back (or starting again after a break) starts a new pass, which replaces the taps of earlier
@@ -16,6 +18,7 @@ window.TapHint = (function () {
   const BREAK_S = 2.5;       // a gap longer than this starts a new pass
   const BAR_SIG = { 2: '6/8 or 2/4', 3: '3/4', 4: '4/4 or 12/8', 6: '6/8', 12: '12/8' };
   let ctx = null, taps = [], sigs = [], pass = 0, passStart = 0, last = null, timer = 0, wired = false;
+  let cleared = false; // Clear was pressed since the panel opened: the next Send starts over
 
   function brief(text, el) { window.BriefMessage.show(text, el); }
 
@@ -74,7 +77,8 @@ window.TapHint = (function () {
     const cur = sigAt(t);
     document.querySelectorAll('#tapPanel [data-sig]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.sig === cur)));
     const n = taps.length, bars = taps.filter((e) => e.one).length;
-    $('tapStatus').textContent = n ? `${n} beat${n === 1 ? '' : 's'}` + (bars ? ` · ${bars} bar${bars === 1 ? '' : 's'}` : '') : 'No taps yet';
+    $('tapStatus').textContent = n ? `${n} beat${n === 1 ? '' : 's'}` + (bars ? ` · ${bars} bar${bars === 1 ? '' : 's'}` : '')
+      : cleared ? 'Starting over' : 'No taps yet';
     const you = yourReading();
     const parts = [];
     if (you.bpm) parts.push(`≈ ${you.bpm} bpm`);
@@ -87,7 +91,7 @@ window.TapHint = (function () {
       ? `Analyser here: ${a.timeSig || '?'}${a.sigUnsure ? '?' : ''} · ${a.bpm || '?'} bpm${a.bpmUnsure ? '?' : ''}${compare(you.bpm, a.bpm)}`
       : '';
     $('tapSend').disabled = n < 6 && !sigs.length;
-    $('tapClear').disabled = !n && !sigs.length;
+    $('tapClear').disabled = cleared && !n && !sigs.length;
   }
 
   function tap(isOne, el) {
@@ -128,7 +132,7 @@ window.TapHint = (function () {
         taps: sorted.map((e) => r3(e.t)),
         ones: sorted.filter((e) => e.one).map((e) => r3(e.t)),
         sigs,
-      });
+      }, cleared);
       if (ok) close();
     } finally { render(); }
   }
@@ -148,7 +152,11 @@ window.TapHint = (function () {
     pad('tapBeat', false);
     document.querySelectorAll('#tapPanel [data-sig]').forEach((b) =>
       b.addEventListener('click', () => pickSig(b.dataset.sig, b)));
-    $('tapClear').addEventListener('click', (e) => { reset(); brief('Cleared', e.currentTarget); });
+    $('tapClear').addEventListener('click', (e) => {
+      reset();
+      cleared = true;
+      brief('Cleared. Your next Send replaces all earlier taps for this song', e.currentTarget);
+    });
     $('tapSend').addEventListener('click', (e) => send(e.currentTarget));
   }
 
@@ -156,6 +164,7 @@ window.TapHint = (function () {
     ctx = c;
     wire();
     $('tapPanel').hidden = false;
+    cleared = false;
     reset();
     clearInterval(timer);
     timer = setInterval(render, 1000); // the analyser's reading follows the song as it plays
