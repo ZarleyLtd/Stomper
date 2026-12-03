@@ -1,4 +1,4 @@
-var CACHE = 'stomper-shell-v8';
+var CACHE = 'stomper-shell-v9';
 var API_ORIGIN = 'https://yzyipxvlsoxfphwobfkb.supabase.co';
 var SHELL = [
   './',
@@ -51,7 +51,7 @@ self.addEventListener('fetch', function (event) {
   var isApi = url.origin === API_ORIGIN && url.pathname.indexOf('/functions/v1/stomper-api') === 0;
   if (url.origin !== self.location.origin && !isApi) return;
   event.respondWith(fetch(event.request).then(function (response) {
-    if (response.ok) {
+    if (response.ok && (isApi || !url.search)) { // not one entry per shared link (?text=…)
       var copy = response.clone();
       caches.open(CACHE).then(function (cache) { cache.put(event.request, copy); });
     }

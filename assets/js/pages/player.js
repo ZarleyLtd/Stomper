@@ -714,12 +714,23 @@
     wire();
     loadFavourites();
     try { await reloadLibrary(); } catch { /* offline with nothing cached */ }
-    // A song link (#v=<id>) wins; otherwise reopen the song open last time; otherwise open none.
+    // Shared to Stomper from another app (Android share menu, manifest share_target): ?url= / ?text=.
+    // It opens like a pasted link (queued for chords if connected). Drop the query so a reload doesn't redo it.
+    const q = new URLSearchParams(location.search);
+    const sharedText = [q.get('url'), q.get('text'), q.get('title')].filter(Boolean).join(' ');
+    let shared = null;
+    if (sharedText) {
+      const m = /(?:v=|youtu\.be\/|shorts\/|embed\/)([A-Za-z0-9_-]{11})/.exec(sharedText);
+      shared = m && m[1];
+      history.replaceState(null, '', location.pathname + location.hash);
+      if (!shared) window.BriefMessage.show('That wasn\'t a YouTube link', $('libraryBtn'));
+    }
+    // Then a song link (#v=<id>); otherwise reopen the song open last time; otherwise open none.
     const fromHash = (location.hash.match(/v=([A-Za-z0-9_-]{11})/) || [])[1];
     let last = null;
     try { last = localStorage.getItem(LAST_KEY); } catch { /* storage unavailable */ }
-    const first = fromHash || (/^[A-Za-z0-9_-]{11}$/.test(last || '') ? last : null);
-    if (first) openSong(first);
+    const first = shared || fromHash || (/^[A-Za-z0-9_-]{11}$/.test(last || '') ? last : null);
+    if (first) openSong(first, shared ? { auto: true } : undefined);
     else showNowTitle();
     requestAnimationFrame(frame);
   }

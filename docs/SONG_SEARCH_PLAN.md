@@ -1,6 +1,6 @@
 # Plan: search, play and queue songs for chords
 
-Status: **Phases 1 and 2 built** (2 Dec 2026). Phase 3 (Android Share menu) not started.
+Status: **all three phases built** (2–3 Dec 2026).
 
 **Goal:** anyone can find a song (paste a link, or search YouTube) and play it with lyrics straight away. Connected users can queue a song for chords. Every run of the analyzer works through the queue. Admins see the queue in the account modal.
 

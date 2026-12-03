@@ -13,7 +13,8 @@ A bare-bones Chordify-style demo: a YouTube player, chords on a beat grid, synce
 - **Song library** (Supabase): songs live in the `stomper.songs` table on the shared CursorSites **Apps** project. The page reads them through the `stomper-api` Edge Function (`?action=list`, `?action=song&id=`), and the analyser writes through the same function with a write key. Adding a song is just adding data: no commit or push.
 - Songs that haven't been analysed still play, with lyrics only. The page looks the lyrics up on LRCLIB from the video title.
 - **Song search:** Add New Song can search YouTube (`searchSongs` in `stomper-api`, using the YouTube Data API key in the `YOUTUBE_API_KEY` secret). The free quota allows about 100 searches a day, and identical searches are cached for an hour.
-- **Analyzer queue:** connected users queue songs for chords from the app (pasting a link queues it automatically; so does the + next to a search result). The queue is the `stomper.requests` table, and every run of `analyze.bat` works through it. Admins see it in the account modal.
+- **Analyzer queue:** connected users queue songs for chords from the app (pasting a link queues it automatically; so does the + next to a search result).
+- **Android Share menu:** the installed app is a share target (`share_target` in `manifest.json`). Sharing a song from the YouTube or YouTube Music app to Stomper opens it like a pasted link. After this was added, reinstall the app once so Android picks it up. The queue is the `stomper.requests` table, and every run of `analyze.bat` works through it. Admins see it in the account modal.
 
 ## Use it
 

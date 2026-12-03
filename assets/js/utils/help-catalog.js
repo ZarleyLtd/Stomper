@@ -129,7 +129,7 @@ window.StomperHelpCatalog = {
     },
     'add.link': {
       title: 'YouTube link',
-      body: 'Paste a link to the video (a normal, short youtu.be, Shorts or YouTube Music link all work), or just the 11-character video id.'
+      body: 'Paste a link to the video (a normal, short youtu.be, Shorts or YouTube Music link all work), or just the 11-character video id. On Android, with Stomper installed, you can also use Share → Stomper in the YouTube or YouTube Music app.'
     },
     'add.search': {
       title: 'Search YouTube',
