@@ -12,6 +12,8 @@ A bare-bones Chordify-style demo: a YouTube player, chords on a beat grid, synce
   It then saves the song to the library and deletes the audio. Lyrics are **not** stored. The page fetches synced lyrics live from **LRCLIB**.
 - **Song library** (Supabase): songs live in the `stomper.songs` table on the shared CursorSites **Apps** project. The page reads them through the `stomper-api` Edge Function (`?action=list`, `?action=song&id=`), and the analyser writes through the same function with a write key. Adding a song is just adding data: no commit or push.
 - Songs that haven't been analysed still play, with lyrics only. The page looks the lyrics up on LRCLIB from the video title.
+- **Song search:** Add New Song can search YouTube (`searchSongs` in `stomper-api`, using the YouTube Data API key in the `YOUTUBE_API_KEY` secret). The free quota allows about 100 searches a day, and identical searches are cached for an hour.
+- **Analyzer queue:** connected users queue songs for chords from the app (pasting a link queues it automatically; so does the + next to a search result). The queue is the `stomper.requests` table, and every run of `analyze.bat` works through it. Admins see it in the account modal.
 
 ## Use it
 
@@ -20,7 +22,7 @@ A bare-bones Chordify-style demo: a YouTube player, chords on a beat grid, synce
   ```
   analyzer\analyze.bat https://www.youtube.com/watch?v=XXXXXXXXXXX
   ```
-  This analyses the song and saves it to the library. Reload the app to see it. Add `--title "…" --artist "…"` to override what YouTube reports, or `--file` to write `songs/<id>.json` locally instead (for testing).
+  This analyses the song and saves it to the library, then works through the songs queued from the app. Reload the app to see them. Run `analyzer\analyze.bat` with no link to do just the queue, or add `--no-queue` to skip it. Add `--title "…" --artist "…"` to override what YouTube reports, or `--file` to write `songs/<id>.json` locally instead (for testing).
 - **Fix or remove a song:** `analyzer\.venv\Scripts\python.exe analyzer\stomper_api.py rename <id> --title "…" --artist "…"`, `… delete <id>`, or `… list`.
 - **Add a list of songs:** `analyzer\.venv\Scripts\python.exe analyzer\batch_add.py analyzer\batch\<list>.tsv`. Full guide, options and troubleshooting: [docs/ADDING_SONGS.md](docs/ADDING_SONGS.md).
 - **Write key:** `analyzer/.env` (git-ignored) holds `STOMPER_API` and `STOMPER_WRITE_KEY`. The same key is the `STOMPER_WRITE_KEY` secret on the Edge Function. Copy this file to any other PC that runs the analyser.

@@ -85,5 +85,5 @@
     return searchByTitle(artist + ' - ' + track, duration);
   }
 
-  window.Lyrics = { parseLrc, lineAt, searchByTitle, fetchFor, videoInfo };
+  window.Lyrics = { parseLrc, lineAt, searchByTitle, fetchFor, videoInfo, cleanAuthor };
 })();

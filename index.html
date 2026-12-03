@@ -80,6 +80,14 @@
           <button type="submit" data-help="add.go">Go</button>
         </div>
       </form>
+      <div class="add-or"><span>or</span></div>
+      <form id="searchForm" class="add">
+        <div class="add-row">
+          <input id="searchInput" class="dlg-input" data-help="add.search" type="search" enterkeyhint="search" placeholder="Search YouTube for a song" aria-label="Search YouTube" autocomplete="off" maxlength="100">
+          <button type="submit" data-help="add.search">Search</button>
+        </div>
+      </form>
+      <ul id="searchResults" class="search-results" data-help="add.results" hidden></ul>
     </dialog>
 
     <!-- User accounts (Connect-style): connect, register with an invite, reset with a reset code, account panel -->
@@ -158,6 +166,9 @@
         </div>
 
         <div id="adminPanel" hidden>
+          <h3 class="acct-section">Queued songs</h3>
+          <ul id="queueList" class="acct-list" data-help="admin.queue"></ul>
+
           <h3 class="acct-section">Invite a new user</h3>
           <form id="inviteForm" class="invite-form">
             <input id="inviteLabel" class="dlg-input" data-help="admin.inviteLabel" maxlength="80" placeholder="Who it's for (optional)" aria-label="Who the invite is for">
@@ -242,8 +253,8 @@
     </div>
 
     <div id="notAnalysed" class="notice" data-help="player.notAnalysed" hidden>
-      <p>This song hasn't been analysed yet. You can play it with lyrics now. To get chords and beats, run this on your PC, then reload:</p>
-      <p><code id="cmd"></code> <button id="copyBtn" class="pill" type="button" data-help="player.copyCmd">Copy</button></p>
+      <p id="naText"></p>
+      <p id="naActions" hidden><button id="queueBtn" class="pill accent" type="button" data-help="player.queue">Queue for chords</button></p>
     </div>
 
     <main id="grid" class="grid" data-help="player.grid" aria-label="Chords on the beat"></main>

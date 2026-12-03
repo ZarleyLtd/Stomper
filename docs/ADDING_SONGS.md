@@ -4,20 +4,35 @@ Songs live in Supabase (the `stomper.songs` table on the shared Apps project). A
 
 Run every command below from the `Stomper` folder on the PC where the analyser is set up. See "First-time analyser setup" in the [README](../README.md).
 
+## Analyse the queue
+
+Connected users queue songs for chords in the app: pasting a link in Add New Song queues it, and the "Queue for chords" button does the same for any song without chords. To analyse everything waiting:
+
+```
+analyzer\analyze.bat
+```
+
+Every run of `analyze.bat` works through the queue, including runs that name songs (those go first). The queue is re-read after each song, so songs queued during a long run are picked up too. If a song can't be analysed (the download is blocked, the video is gone, and so on), it's marked **failed** with the reason and the run carries on. Admins see failed songs in the account modal and can retry or remove them. To see what's waiting from the PC:
+
+```
+analyzer\.venv\Scripts\python.exe analyzer\stomper_api.py queue
+```
+
 ## Add one song
 
 ```
 analyzer\analyze.bat https://www.youtube.com/watch?v=XXXXXXXXXXX
 ```
 
-This downloads the audio to a temp folder, then detects the beats, bars, chords and bass notes. It checks LRCLIB for synced lyrics, deletes the audio and saves the song to the library. It takes about 25 seconds on this PC.
+This downloads the audio to a temp folder, then detects the beats, bars, chords and bass notes. It checks LRCLIB for synced lyrics, deletes the audio and saves the song to the library. It takes about 25 seconds on this PC. Then it works through the queue.
 
 Options:
 
 | Option | What it does |
 |---|---|
 | `--title "Wicked Game" --artist "Chris Isaak"` | Uses these names instead of YouTube's. Use it when the video title is messy, because the lyrics lookup depends on the right names. Works with one song only. |
-| `--file` | Writes `songs\<id>.json` locally instead of saving it to the library. This is for testing. |
+| `--no-queue` | Analyses only the songs named, and leaves the queue for next time. |
+| `--file` | Writes `songs\<id>.json` locally instead of saving it to the library. This is for testing. It never touches the queue. |
 
 You can pass several links at once (`analyze.bat <link1> <link2> …`). They're analysed one after another, using YouTube's names.
 

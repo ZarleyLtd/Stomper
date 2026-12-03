@@ -196,15 +196,31 @@ window.Account = (function () {
   const fmtWhen = (iso) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
   async function loadAdmin() {
-    $('userList').innerHTML = $('inviteList').innerHTML = '<li class="empty">Loading…</li>';
+    $('userList').innerHTML = $('inviteList').innerHTML = $('queueList').innerHTML = '<li class="empty">Loading…</li>';
     try {
-      const [u, i] = await Promise.all([call('listAccounts'), call('listInvites')]);
+      const [u, i, q] = await Promise.all([call('listAccounts'), call('listInvites'), call('listQueue')]);
       renderUsers(u.accounts);
       renderInvites(i.invites);
+      renderQueue(q.queue);
     } catch (err) {
       $('userList').innerHTML = `<li class="empty">${esc(err.message || 'Could not load users')}</li>`;
-      $('inviteList').innerHTML = '';
+      $('inviteList').innerHTML = $('queueList').innerHTML = '';
     }
+  }
+
+  /** Songs waiting for the analyzer (it works through them whenever analyze.bat runs). */
+  function renderQueue(list) {
+    $('queueList').innerHTML = list.map((s) => {
+      const name = (s.title || 'Untitled video') + (s.artist ? ' – ' + s.artist : '');
+      const failed = s.status === 'failed';
+      return `<li class="acct-row" data-song="${esc(s.id)}">
+        <span class="acct-row-main"><b>${esc(name)}</b>
+          <span class="acct-row-sub">asked by ${esc(s.handle || 'a removed account')} · ${esc(fmtWhen(s.requestedAt))}</span>
+          ${failed ? `<span class="acct-row-sub queue-error">Failed${s.attempts > 1 ? ' ' + s.attempts + ' times' : ''}: ${esc(s.error || 'unknown error')}</span>` : ''}</span>
+        ${failed ? '<button class="pill queue-retry" type="button" data-help="admin.queueRetry">Retry</button>' : ''}
+        <button class="pill queue-remove" type="button" data-help="admin.queueRemove">Remove</button>
+      </li>`;
+    }).join('') || '<li class="empty">Nothing waiting</li>';
   }
 
   function renderUsers(list) {
@@ -293,6 +309,19 @@ window.Account = (function () {
       finally { btn.disabled = false; }
     });
 
+    $('queueList').addEventListener('click', async (e) => {
+      const btn = e.target.closest('.queue-retry, .queue-remove');
+      if (!btn) return;
+      const row = btn.closest('.acct-row');
+      const retry = btn.classList.contains('queue-retry');
+      btn.disabled = true;
+      try {
+        await call(retry ? 'retryRequest' : 'removeRequest', { id: row.dataset.song });
+        brief(retry ? 'Back in the queue' : 'Removed from the queue', btn);
+        renderQueue((await call('listQueue')).queue);
+      } catch (err) { brief(err.message || 'Could not change the queue', btn); btn.disabled = false; }
+    });
+
     $('inviteList').addEventListener('click', async (e) => {
       const btn = e.target.closest('.revoke');
       if (!btn) return;
@@ -311,5 +340,5 @@ window.Account = (function () {
     restore();
   }
 
-  return { init, token, account, isSignedIn, isAdmin, signOut, call, EVENT };
+  return { init, token, account, isSignedIn, isAdmin, signOut, call, openConnect: () => openConnect(), EVENT };
 })();

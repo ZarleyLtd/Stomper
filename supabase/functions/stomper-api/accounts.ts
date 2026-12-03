@@ -114,13 +114,13 @@ export async function readSession(sql: Sql, token: unknown): Promise<Actor | nul
   return { accountId: String(row.account_id), handle: String(row.handle), isAdmin: flag(row.is_admin) };
 }
 
-async function requireSession(sql: Sql, token: unknown) {
+export async function requireSession(sql: Sql, token: unknown) {
   const actor = await readSession(sql, token);
   if (!actor) throw new ApiError("Session expired. Connect again.", 401);
   return actor;
 }
 
-async function requireAdmin(sql: Sql, token: unknown) {
+export async function requireAdmin(sql: Sql, token: unknown) {
   const actor = await requireSession(sql, token);
   if (!actor.isAdmin) throw new ApiError("Only admins can do that.", 403);
   return actor;

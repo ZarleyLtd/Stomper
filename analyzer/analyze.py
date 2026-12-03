@@ -1,12 +1,16 @@
 """Analyse a YouTube song for Stomper: beats, chords and synced lyrics.
 
-Usage:  analyze.bat <youtube-url-or-id> [more ...]
+Usage:  analyze.bat                                   (the songs queued from the app)
+        analyze.bat <youtube-url-or-id> [more ...]   (these first, then the queue)
         analyze.bat <youtube-url-or-id> --title "Title" --artist "Artist"
 
 Saves the song to Supabase (stomper.songs, through the stomper-api Edge Function),
 so it appears in the app's Song Library on the next reload. No commit or push needed.
+Every run also works through the queue (songs connected users queued in the app);
+a song that fails is marked failed with the error and the run moves on.
+--no-queue analyses only the songs named.
 --title / --artist override what YouTube reports (only with a single song).
---file also writes ../songs/<videoId>.json locally instead of saving (for testing).
+--file also writes ../songs/<videoId>.json locally instead of saving (for testing); it skips the queue.
 The downloaded audio is kept in a temp folder only while analysing, then deleted.
 """
 import argparse
@@ -447,14 +451,57 @@ def analyse(arg: str, title: str | None = None, artist_name: str | None = None, 
     save_song(song)
     print(f"[{vid}] done in {time.time() - t0:.0f}s, {bpm} bpm -> saved to the library: {artist} - {track}")
 
+def _why(e: BaseException) -> str:
+    """One-line reason for a failed song (SystemExit carries its message as the code)."""
+    msg = str(e.code if isinstance(e, SystemExit) else e) or type(e).__name__
+    return " ".join(msg.split())
+
+
+def run_queue(tried: set[str]) -> tuple[list[str], list[str]]:
+    """Analyse queued songs until none are left. The queue is re-read after each song, so songs
+    queued during a long run are picked up too. Returns (done, failed) video ids."""
+    from stomper_api import mark_failed, queued_songs
+    done, failed = [], []
+    while True:
+        waiting = [s for s in queued_songs() if s["id"] not in tried]
+        if not waiting:
+            return done, failed
+        s = waiting[0]
+        tried.add(s["id"])
+        print(f"\n[{s['id']}] queued: {s.get('artist') or '?'} - {s.get('title') or '?'} ({len(waiting) - 1} more waiting)")
+        try:
+            analyse(s["id"])
+            done.append(s["id"])
+        except KeyboardInterrupt:
+            raise
+        except BaseException as e:  # noqa: BLE001 - yt-dlp, models and the API all fail differently
+            why = _why(e)
+            print(f"[{s['id']}] FAILED: {why}")
+            mark_failed(s["id"], why)
+            failed.append(s["id"])
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("songs", nargs="+", help="YouTube URL or 11-character video id")
+    ap.add_argument("songs", nargs="*", help="YouTube URL or 11-character video id (none: just the queue)")
     ap.add_argument("--title", help="song title to use instead of YouTube's (single song only)")
     ap.add_argument("--artist", help="artist to use instead of YouTube's (single song only)")
     ap.add_argument("--file", action="store_true", help="write songs/<id>.json locally instead of saving to the library")
+    ap.add_argument("--no-queue", action="store_true", help="analyse only the songs named, not the queue")
     args = ap.parse_args()
-    if (args.title or args.artist) and len(args.songs) > 1:
+    if (args.title or args.artist) and len(args.songs) != 1:
         raise SystemExit("--title/--artist only work with a single song")
+    if not args.songs and (args.file or args.no_queue):
+        raise SystemExit("Name at least one song with --file or --no-queue")
+    tried: set[str] = set()
     for a in args.songs:
+        tried.add(video_id(a))
         analyse(a, args.title, args.artist, args.file)
+    if not args.file and not args.no_queue:
+        done, failed = run_queue(tried)
+        if done or failed:
+            print(f"\nQueue: {len(done)} done, {len(failed)} failed.")
+        else:
+            print("\nQueue: nothing waiting.")
+        if failed:
+            sys.exit(1)

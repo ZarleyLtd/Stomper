@@ -100,12 +100,9 @@ The desktop must be **asleep, not shut down**, for the 9:00 wake to work. Run `p
 - A smart plug plus the BIOS setting "Power on after AC power loss", to wake it on request.
 - Wake-on-LAN sent from one of the Shields.
 
-## Part 3: The automatic queue (to be built by Claude)
+## Part 3: The automatic queue
 
-- **On the phone:** a "Request chords" button for songs that haven't been analysed. It adds the song to a queue.
-- **On the desktop:** a background worker that starts at login. It checks the queue every 1–2 minutes, runs `git pull`, analyses new songs, publishes them and marks each request done.
-- **Decision needed: where the queue lives.**
-  - **GitHub issues** in this repo, as Edison does. The phone needs a GitHub token saved in the app.
-  - **A small table in the shared Supabase "Apps" project.** There's no token on the phone. It needs a `stomper-api` Edge Function, set up with the shared-supabase skill.
+- **The queue is built** (Dec 2026, see [SONG_SEARCH_PLAN.md](SONG_SEARCH_PLAN.md)). It lives in Supabase (`stomper.requests`). Connected users queue songs from the app, and every run of `analyze.bat` works through it.
+- **Still to do, on the desktop:** a background task that starts at login and runs `analyze.bat` every few minutes. No code changes are needed for this, because a run with nothing queued finishes in a few seconds.
 
-**To resume:** finish Parts 1 and 2 on the desktop. Then tell Claude "build the Stomper queue" and say which queue you chose.
+**To resume:** finish Parts 1 and 2 on the desktop. Then tell Claude "set up the Stomper worker task".

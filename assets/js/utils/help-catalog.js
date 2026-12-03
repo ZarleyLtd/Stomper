@@ -91,11 +91,11 @@ window.StomperHelpCatalog = {
     },
     'player.notAnalysed': {
       title: 'Not analysed yet',
-      body: 'Stomper has the video but has not worked out its chords and beats. Lyrics still play. Running the command shown on a PC with the analyzer adds the chords; reload afterwards.'
+      body: 'Stomper has the video but has not worked out its chords and beats yet. Lyrics still play. Once a connected user queues the song, the analyzer adds the chords next time it runs; check back later.'
     },
-    'player.copyCmd': {
-      title: 'Copy command',
-      body: 'Copies the analyzer command for this song so you can paste it into a terminal on your PC.'
+    'player.queue': {
+      title: 'Queue for chords',
+      body: 'Adds this song to the analyzer\'s queue. Its chords and beats appear once the analyzer has run; the song stays in the Song Library, marked "chords pending", until then.'
     },
     'player.grid': {
       title: 'Beat grid',
@@ -105,7 +105,7 @@ window.StomperHelpCatalog = {
     // ------------------------------------------------------------ Song Library and Add New Song
     'library.add': {
       title: 'Add New Song',
-      body: 'Opens a box where you paste a YouTube link. The song plays straight away with lyrics; chords appear once it has been analysed.'
+      body: 'Opens a box where you paste a YouTube link or search YouTube. The song plays straight away with lyrics. If you are connected, a pasted link (or the + next to a search result) also queues it for the analyzer, and chords appear once it has run.'
     },
     'library.sort': {
       title: 'Sort order',
@@ -125,15 +125,27 @@ window.StomperHelpCatalog = {
     },
     'library.song': {
       title: 'Song list',
-      body: 'Tap a song to load it into the player. The song you are on is marked with an amber edge.'
+      body: 'Tap a song to load it into the player. The song you are on is marked with an amber edge. Songs marked "chords pending" are waiting for the analyzer; they play with lyrics until then.'
     },
     'add.link': {
       title: 'YouTube link',
-      body: 'Paste a link to the video (a normal, short youtu.be or Shorts link all work), or just the 11-character video id.'
+      body: 'Paste a link to the video (a normal, short youtu.be, Shorts or YouTube Music link all work), or just the 11-character video id.'
+    },
+    'add.search': {
+      title: 'Search YouTube',
+      body: 'Type a song name, artist or both, then tap Search. Only music videos that can play in Stomper are listed, with songs Stomper already has and audio-only "Topic" tracks first.'
+    },
+    'add.results': {
+      title: 'Search results',
+      body: 'Tap a song to play it with lyrics. ✓ means Stomper already has its chords; ⏳ means it is queued for the analyzer.'
+    },
+    'add.queue': {
+      title: 'Add to Stomper',
+      body: 'Queues the song for the analyzer, so it gets chords and appears in the Song Library. You need to be connected. The box stays open so you can add more.'
     },
     'add.go': {
       title: 'Go',
-      body: 'Loads the video into the player. If it is new to Stomper, you can play it with lyrics straight away.'
+      body: 'Loads the video into the player. If it is new to Stomper, you can play it with lyrics straight away; if you are connected, it is queued for chords too.'
     },
 
     // ------------------------------------------------------------ Connect, Register, Reset
@@ -222,6 +234,18 @@ window.StomperHelpCatalog = {
     'admin.issuedCopy': {
       title: 'Copy code',
       body: 'Copies the new code so you can paste it into a message.'
+    },
+    'admin.queue': {
+      title: 'Queued songs',
+      body: 'Songs users have queued for chords, oldest first. Running analyzer\\analyze.bat on the PC works through them all. A song the analyzer could not process stays here, marked failed, with the reason.'
+    },
+    'admin.queueRetry': {
+      title: 'Retry',
+      body: 'Puts a failed song back in the queue, so the analyzer tries it again next time it runs.'
+    },
+    'admin.queueRemove': {
+      title: 'Remove',
+      body: 'Takes the song out of the queue. It can still be played with lyrics, and anyone connected can queue it again.'
     },
     'admin.invites': {
       title: 'Unused codes',

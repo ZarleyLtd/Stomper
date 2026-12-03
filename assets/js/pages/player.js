@@ -12,6 +12,7 @@
   let player = null, playerReady = false, pendingId = null, strip = null;
   let clockBase = { t: 0, at: 0 }, lastRaw = -1, shown = 0;
   let library = [];
+  let queued = new Map(); // video id -> { id, title, artist, status: 'queued' | 'failed' }, waiting for the analyzer
   let favourites = new Set(); // video ids the connected user has marked as favourite
   // Song library lives in Supabase (schema stomper), served by the stomper-api Edge Function.
   const api = (params) => window.StomperApi.get(params);
@@ -130,7 +131,8 @@
   }
 
   // ---------------------------------------------------------------- song loading
-  async function openSong(id) {
+  /** opts.auto: the user pasted this link, so queue it for chords if it isn't analysed (connected users). */
+  async function openSong(id, opts) {
     st.id = id; st.song = null; st.lines = []; st.lyricsTried = false;
     st.beatIdx = -2; st.lineIdx = -2; st.rowTop = -1;
     st.loop = null; st.loopSetup = null; updateLoopUi();
@@ -159,8 +161,8 @@
         .catch(() => { if (st.id === id) setLyricText('', 'Lyrics lookup failed', ''); });
     }
     showNowTitle();
-    $('notAnalysed').hidden = !!st.song;
-    $('cmd').textContent = 'analyzer\\analyze.bat ' + id;
+    showBanner();
+    if (opts && opts.auto && !st.song && window.Account.isSignedIn() && !queued.has(id)) queueSong(id, $('naText'));
     if (!st.lines.length) setLyricText('', 'Looking for lyrics…', '');
     refreshChords();
   }
@@ -356,8 +358,149 @@
   // ---------------------------------------------------------------- song library + add dialogs
   function showNowTitle() {
     const s = st.song || library.find((x) => x.id === st.id);
+    const q = queued.get(st.id);
     $('nowTitle').textContent = s ? s.title + ' – ' + s.artist
+      : q && q.title ? q.title + (q.artist ? ' – ' + q.artist : '')
       : (st.id ? 'Not analysed yet' : 'Choose a song from the Song Library');
+  }
+
+  function setQueued(list) {
+    queued = new Map((list || []).map((q) => [q.id, q]));
+  }
+
+  /** Banner for a song without chords: queued, failed, or not yet queued (with a way to queue it). */
+  function showBanner() {
+    const show = !!st.id && !st.song;
+    $('notAnalysed').hidden = !show;
+    if (!show) return;
+    const q = queued.get(st.id);
+    const signedIn = window.Account.isSignedIn();
+    const connect = (what) => ' <button type="button" class="link-btn" data-connect>Register and connect</button> ' + what;
+    let text, btn = '';
+    if (q && q.status === 'queued') {
+      text = 'This song is queued for the analyzer. Play it with lyrics now and check back later for chords.';
+    } else if (q && q.status === 'failed') {
+      text = "The analyzer couldn't process this song. You can still play it with lyrics.";
+      if (signedIn) btn = 'Try again'; else text += connect('to queue it again.');
+    } else {
+      text = "This song hasn't been analysed yet. Play it with lyrics now.";
+      if (signedIn) btn = 'Queue for chords'; else text += connect('to queue it for chords.');
+    }
+    $('naText').innerHTML = text;
+    $('naActions').hidden = !btn;
+    $('queueBtn').textContent = btn;
+  }
+
+  /** Ask the analyzer for chords (connected users). The title and artist are only for the queue list;
+   *  the analyzer works out its own. */
+  /** info: { title, channel } when the caller already has them (search results); otherwise oEmbed.
+   *  Returns the new status ('queued' | 'analysed'), or null if nothing was queued. */
+  async function queueSong(id, anchor, info) {
+    if (!window.Account.isSignedIn()) {
+      brief('Register and connect to add songs to Stomper', anchor);
+      return null;
+    }
+    const btn = $('queueBtn');
+    btn.disabled = true;
+    try {
+      if (!info) {
+        const o = await window.Lyrics.videoInfo(id);
+        info = { title: o ? o.title : '', channel: o ? o.author : '' };
+      }
+      const title = info.title || '', artist = window.Lyrics.cleanAuthor(info.channel || '');
+      const r = await window.Account.call('requestSong', { id, title, artist });
+      if (r.status === 'analysed') { // analysed since the library was loaded
+        await reloadLibrary();
+        if (st.id === id) openSong(id);
+        brief('Already in Stomper with chords', anchor);
+        return 'analysed';
+      }
+      queued.set(id, { id, title, artist, status: 'queued' });
+      if (st.id === id) { showNowTitle(); showBanner(); }
+      brief('Queued for chords', anchor);
+      return 'queued';
+    } catch (err) {
+      if (err.status !== 401) brief(err.message || 'Could not queue the song', anchor);
+      return null;
+    } finally { btn.disabled = false; }
+  }
+
+  /** Brief message next to el. The shared helper appends to <body>, under an open modal's top layer,
+   *  so move it into the dialog when el is inside one. */
+  function brief(text, el) {
+    window.BriefMessage.show(text, el);
+    const dlg = el && el.closest && el.closest('dialog[open]');
+    const msgs = document.body.querySelectorAll(':scope > .brief-message');
+    if (dlg && msgs.length) dlg.appendChild(msgs[msgs.length - 1]);
+  }
+
+  // ---------------------------------------------------------------- YouTube search (Add New Song)
+  let searchSeq = 0, searchHits = [];
+  const fmtLen = (s) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+
+  async function runSearch() {
+    const text = $('searchInput').value.trim();
+    const pasted = videoIdFrom(text);
+    if (pasted && /[/=]/.test(text)) { // a link pasted into the search box: same as the link row
+      $('addDlg').close();
+      openSong(pasted, { auto: true });
+      return;
+    }
+    if (text.length < 2) { $('searchInput').focus(); return; }
+    const seq = ++searchSeq;
+    const list = $('searchResults');
+    list.hidden = false;
+    list.innerHTML = '<li class="empty">Searching…</li>';
+    try {
+      const r = await window.StomperApi.post('searchSongs', { q: text });
+      if (seq !== searchSeq) return;
+      searchHits = r.results;
+      renderSearch();
+    } catch (err) {
+      if (seq !== searchSeq) return;
+      list.innerHTML = `<li class="empty">${esc(err.message || 'Search failed. Try again, or paste a link.')}</li>`;
+    }
+  }
+
+  function renderSearch() {
+    const badge = (h) => {
+      const s = library.some((x) => x.id === h.id) ? 'analysed' : queued.get(h.id)?.status === 'queued' ? 'queued' : h.status;
+      if (s === 'analysed') return '<span class="badge done" title="In Stomper with chords" aria-label="In Stomper with chords">✓</span>';
+      if (s === 'queued') return '<span class="badge" title="Queued for chords" aria-label="Queued for chords">⏳</span>';
+      return `<button type="button" class="badge" data-add="${esc(h.id)}" data-help="add.queue" title="Add to Stomper (queue for chords)" aria-label="Add to Stomper">+</button>`;
+    };
+    $('searchResults').innerHTML = searchHits.length ? searchHits.map((h) => `<li>
+        <button type="button" class="result" data-play="${esc(h.id)}">
+          <img src="${esc(h.thumb)}" alt="" loading="lazy">
+          <span class="txt"><span class="main">${esc(h.title)}</span>
+            <span class="sub">${esc(h.channel)} · ${fmtLen(h.duration)}</span></span>
+        </button>${badge(h)}</li>`).join('')
+      : '<li class="empty">No playable results. Try other words, or paste a link.</li>';
+  }
+
+  function wireSearch() {
+    $('searchForm').addEventListener('submit', (e) => { e.preventDefault(); runSearch(); });
+    $('searchResults').addEventListener('click', async (e) => {
+      const add = e.target.closest('[data-add]');
+      if (add) {
+        const h = searchHits.find((x) => x.id === add.dataset.add);
+        add.disabled = true;
+        const status = await queueSong(h.id, add, { title: h.title, channel: h.channel });
+        if (status) h.status = status;
+        renderSearch();
+        return;
+      }
+      const play = e.target.closest('[data-play]');
+      if (!play) return;
+      $('addDlg').close();
+      openSong(play.dataset.play);
+    });
+  }
+
+  async function reloadLibrary() {
+    const r = await api({ action: 'list' });
+    library = r.songs;
+    setQueued(r.queued);
   }
 
   function renderLibrary() {
@@ -366,7 +509,14 @@
     const q = $('filterInput').hidden ? '' : $('filterInput').value.trim().toLowerCase();
     const favsOnly = lib.favsOnly && window.Account.isSignedIn();
     $('favFilterBtn').setAttribute('aria-pressed', String(favsOnly));
-    const rows = library
+    // Queued songs are listed too, tagged, so they can be found and played while they wait.
+    const known = new Set(library.map((s) => s.id));
+    const waiting = [...queued.values()].filter((q) => !known.has(q.id)).map((q) => ({
+      id: q.id, title: q.title || 'Untitled video', artist: q.artist || 'Unknown artist',
+      pending: q.status === 'failed' ? 'chords failed' : 'chords pending',
+    }));
+    const tag = (s) => (s.pending ? ` <span class="pending-tag">${esc(s.pending)}</span>` : '');
+    const rows = library.concat(waiting)
       .filter((s) => !favsOnly || favourites.has(s.id))
       .filter((s) => !q || s.title.toLowerCase().includes(q) || s.artist.toLowerCase().includes(q))
       .sort((a, b) => a[by].localeCompare(b[by], undefined, { sensitivity: 'base' })
@@ -380,11 +530,11 @@
         const head = key === lastArtist ? '' : `<li class="artist-head">${esc(s.artist)}</li>`;
         lastArtist = key;
         return head + `<li><button type="button" class="in-group${cur(s)}" data-id="${esc(s.id)}">`
-          + `<span class="main">${esc(s.title)}</span></button></li>`;
+          + `<span class="main">${esc(s.title)}${tag(s)}</span></button></li>`;
       }).join('');
     } else {
       html = rows.map((s) => `<li><button type="button" class="${cur(s).trim()}" data-id="${esc(s.id)}">`
-        + `<span class="main">${esc(s.title)}</span><span class="sub">${esc(s.artist)}</span></button></li>`).join('');
+        + `<span class="main">${esc(s.title)}${tag(s)}</span><span class="sub">${esc(s.artist)}</span></button></li>`).join('');
     }
     $('songList').innerHTML = rows.length
       ? html : `<li class="empty">${!library.length ? 'No songs yet'
@@ -450,6 +600,8 @@
     $('addBtn').addEventListener('click', () => {
       $('libraryDlg').close();
       $('addInput').value = ''; $('addInput').setCustomValidity('');
+      $('searchInput').value = ''; searchSeq++; searchHits = [];
+      $('searchResults').hidden = true; $('searchResults').innerHTML = '';
       $('addDlg').showModal();
       $('addInput').focus();
     });
@@ -458,9 +610,10 @@
       const id = videoIdFrom($('addInput').value);
       if (!id) { $('addInput').setCustomValidity('Paste a YouTube link'); $('addInput').reportValidity(); return; }
       $('addDlg').close();
-      openSong(id);
+      openSong(id, { auto: true });
     });
     $('addInput').addEventListener('input', (e) => e.target.setCustomValidity(''));
+    wireSearch();
     for (const dlg of [$('libraryDlg'), $('addDlg')]) {
       dlg.addEventListener('click', (e) => {
         if (e.target === dlg || e.target.closest('[data-close]')) dlg.close(); // backdrop or ✕
@@ -543,15 +696,12 @@
     });
     $('loopBtn').addEventListener('click', (e) => onLoopButton(e.currentTarget));
     $('favBtn').addEventListener('click', (e) => toggleFavourite(e.currentTarget));
-    window.addEventListener(window.Account.EVENT, loadFavourites);
+    window.addEventListener(window.Account.EVENT, () => { loadFavourites(); showBanner(); });
+    $('queueBtn').addEventListener('click', (e) => { if (st.id) queueSong(st.id, e.currentTarget); });
+    $('naText').addEventListener('click', (e) => { if (e.target.closest('[data-connect]')) window.Account.openConnect(); });
     const pauseAutoScroll = () => { st.userScrollUntil = performance.now() + 4000; };
     $('grid').addEventListener('touchstart', pauseAutoScroll, { passive: true });
     $('grid').addEventListener('wheel', pauseAutoScroll, { passive: true });
-    $('copyBtn').addEventListener('click', async () => {
-      try { await navigator.clipboard.writeText($('cmd').textContent); $('copyBtn').textContent = 'Copied'; }
-      catch { getSelection().selectAllChildren($('cmd')); }
-      setTimeout(() => { $('copyBtn').textContent = 'Copy'; }, 1200);
-    });
     window.addEventListener('hashchange', () => {
       const id = (location.hash.match(/v=([A-Za-z0-9_-]{11})/) || [])[1];
       if (id && id !== st.id) openSong(id);
@@ -563,7 +713,7 @@
     strip = new window.ChordStrip($('chordStrip'));
     wire();
     loadFavourites();
-    try { library = (await api({ action: 'list' })).songs; } catch { /* offline with nothing cached */ }
+    try { await reloadLibrary(); } catch { /* offline with nothing cached */ }
     // A song link (#v=<id>) wins; otherwise reopen the song open last time; otherwise open none.
     const fromHash = (location.hash.match(/v=([A-Za-z0-9_-]{11})/) || [])[1];
     let last = null;

@@ -6,6 +6,7 @@ The write key lives in analyzer/.env (git-ignored):
 
 Command line (run with the analyser's Python):
     python stomper_api.py list
+    python stomper_api.py queue        (songs waiting for the analyzer)
     python stomper_api.py rename <videoId> --title "New title" --artist "New artist"
     python stomper_api.py delete <videoId>
     python stomper_api.py import <song.json> [...]
@@ -62,6 +63,15 @@ def create_invite(admin: bool, label: str | None) -> dict:
     return _post({"action": "invite", "isAdmin": admin, "label": label})
 
 
+def queued_songs() -> list[dict]:
+    """Songs connected users have queued for chords, oldest first: [{id, title, artist}]."""
+    return _post({"action": "queue"})["queue"]
+
+
+def mark_failed(vid: str, error: str) -> None:
+    _post({"action": "queueFailed", "id": vid, "error": error[:500]})
+
+
 def list_songs() -> list[dict]:
     url, _ = _config()
     r = requests.get(url, params={"action": "list"}, timeout=30)
@@ -73,6 +83,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list")
+    sub.add_parser("queue")
     p = sub.add_parser("rename"); p.add_argument("id"); p.add_argument("--title"); p.add_argument("--artist")
     p = sub.add_parser("delete"); p.add_argument("id")
     p = sub.add_parser("import"); p.add_argument("files", nargs="+")
@@ -81,6 +92,11 @@ if __name__ == "__main__":
     if a.cmd == "list":
         for s in list_songs():
             print(f"{s['id']}  {s['artist']} - {s['title']}")
+    elif a.cmd == "queue":
+        q = queued_songs()
+        for s in q:
+            print(f"{s['id']}  {s['artist']} - {s['title']}")
+        print(f"{len(q)} song(s) waiting")
     elif a.cmd == "rename":
         rename_song(a.id, a.title, a.artist); print("renamed", a.id)
     elif a.cmd == "delete":

@@ -2,13 +2,19 @@
  * Stomper API — Supabase Edge Function (shared "Apps" project, schema `stomper`).
  *
  * Public reads (the web app):
- *   GET  ?action=list            -> { songs: [{ id, title, artist }] }
+ *   GET  ?action=list            -> { songs: [{ id, title, artist }], queued: [{ id, title, artist, status }] }
  *   GET  ?action=song&id=<vid>   -> { song: { id, title, artist, duration, bpm, beats, downbeats, chords, bass, ... } }
  * Writes (the analyser on the home PC), need the STOMPER_WRITE_KEY secret:
- *   POST { action: "save",   key, song }
+ *   POST { action: "save",   key, song }              (also removes the song from the queue)
  *   POST { action: "update", key, id, title?, artist? }
  *   POST { action: "delete", key, id }
  *   POST { action: "invite", key, isAdmin?, label? }   -> { code }  (bootstraps the first admin)
+ *   POST { action: "queue",  key }                     -> { queue: [{ id, title, artist }] }  (songs waiting)
+ *   POST { action: "queueFailed", key, id, error }
+ *
+ * Search (see search.ts, anyone): searchSongs { q } -> { results: [{ id, title, channel, duration, thumb, status }] }
+ * Analyzer queue (see queue.ts): requestSong { token, id, title?, artist? } -> { status } (any signed-in account);
+ *   admins: listQueue, removeRequest { id }, retryRequest { id }
  *
  * User accounts (Connect-style, see accounts.ts). The browser POSTs a JSON string as text/plain:
  *   register { inviteCode, handle, password }  -> { sessionToken, account }
@@ -20,11 +26,13 @@
  *   listAccounts, setAccountType { accountId, isAdmin },
  *   listInvites, issueInvite { purpose: register|reset, isAdmin?, label?, accountId? }, revokeInvite { inviteId }
  *
- * Secrets: SUPABASE_DB_URL (provided by Supabase), STOMPER_WRITE_KEY.
+ * Secrets: SUPABASE_DB_URL (provided by Supabase), STOMPER_WRITE_KEY, YOUTUBE_API_KEY (YouTube Data API v3).
  * Deploy:  supabase functions deploy stomper-api --no-verify-jwt
  */
 import postgres from "https://deno.land/x/postgresjs@v3.4.4/mod.js";
 import * as accounts from "./accounts.ts";
+import * as queue from "./queue.ts";
+import { searchSongs } from "./search.ts";
 
 const ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const cors: Record<string, string> = {
@@ -61,7 +69,7 @@ function requireId(id: unknown): string {
 
 async function list() {
   const rows = await db()`select id, title, artist from stomper.songs order by lower(artist), lower(title)`;
-  return { songs: rows };
+  return { songs: rows, queued: await queue.publicQueue(db()) };
 }
 
 async function song(id: string) {
@@ -85,12 +93,16 @@ async function save(s: Record<string, unknown>) {
   const { id: _i, title: _t, artist: _a, duration, bpm, analysedAt, ...data } = s;
   const when = new Date(String(analysedAt ?? ""));
   const analysed = isNaN(when.getTime()) ? new Date() : when;
-  await db()`
-    insert into stomper.songs (id, title, artist, duration, bpm, data, analysed_at, updated_at)
-    values (${id}, ${title}, ${artist}, ${(duration ?? null) as number | null}, ${(bpm ?? null) as number | null},
-            ${db().json(data as never)}, ${analysed}, now())
-    on conflict (id) do update set title = excluded.title, artist = excluded.artist, duration = excluded.duration,
-      bpm = excluded.bpm, data = excluded.data, analysed_at = excluded.analysed_at, updated_at = now()`;
+  // deno-lint-ignore no-explicit-any
+  await db().begin(async (tx: any) => {
+    await tx`
+      insert into stomper.songs (id, title, artist, duration, bpm, data, analysed_at, updated_at)
+      values (${id}, ${title}, ${artist}, ${(duration ?? null) as number | null}, ${(bpm ?? null) as number | null},
+              ${tx.json(data as never)}, ${analysed}, now())
+      on conflict (id) do update set title = excluded.title, artist = excluded.artist, duration = excluded.duration,
+        bpm = excluded.bpm, data = excluded.data, analysed_at = excluded.analysed_at, updated_at = now()`;
+    await tx`delete from stomper.requests where song_id = ${id}`; // analysed: no longer queued
+  });
   return { ok: true, id };
 }
 
@@ -137,12 +149,19 @@ Deno.serve(async (req) => {
         case "revokeInvite": return json(await accounts.revokeInvite(sql, b));
         case "listFavourites": return json(await accounts.listFavourites(sql, b));
         case "setFavourite": return json(await accounts.setFavourite(sql, b));
+        case "searchSongs": return json(await searchSongs(sql, req, b));
+        case "requestSong": return json(await queue.requestSong(sql, b));
+        case "listQueue": return json(await queue.listQueue(sql, b));
+        case "removeRequest": return json(await queue.removeRequest(sql, b));
+        case "retryRequest": return json(await queue.retryRequest(sql, b));
       }
       requireKey(b.key);
       if (b.action === "invite") return json(await accounts.createInvite(sql, { ...b, purpose: "register" }, null));
       if (b.action === "save") return json(await save(b.song));
       if (b.action === "update") return json(await update(b));
       if (b.action === "delete") return json(await remove(requireId(b.id)));
+      if (b.action === "queue") return json(await queue.pending(sql));
+      if (b.action === "queueFailed") return json(await queue.markFailed(sql, b));
       return json({ error: "Unknown action" }, 400);
     }
     return json({ error: "Method not allowed" }, 405);
