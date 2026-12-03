@@ -136,6 +136,7 @@
     st.id = id; st.song = null; st.lines = []; st.lyricsTried = false;
     st.beatIdx = -2; st.lineIdx = -2; st.rowTop = -1;
     st.loop = null; st.loopSetup = null; updateLoopUi();
+    closeTapHint();
     const p = loadPrefs(id);
     st.capo = p.capo || 0; st.lyricOffset = p.lyricOffset || 0;
     if (location.hash !== '#v=' + id) history.replaceState(null, '', '#v=' + id);
@@ -174,17 +175,7 @@
       ? window.Music.beatShapes(chords, st.song.bass, st.song.downbeats, st.capo, st.simple, tonic)
       : [];
     $('capoVal').textContent = st.capo === 0 ? 'none' : 'fret ' + st.capo;
-    if (st.song) {
-      // The key estimate is only used for sharp/flat spelling; it isn't reliable enough to show.
-      // A "?" after the tempo or time signature: the analyser wasn't sure (gridCheck.doubts).
-      const doubts = (st.song.gridCheck && st.song.gridCheck.doubts) || [];
-      const unsure = (...kinds) => (kinds.some((k) => doubts.includes(k)) ? '?' : '');
-      const parts = [st.song.artist, st.song.title, `${st.song.bpm || '?'} bpm${unsure('level', 'split', 'unsteady')}`];
-      if (st.song.timeSig) parts.push(st.song.timeSig + unsure('meter', 'split'));
-      $('meta').textContent = parts.join(' · ');
-    } else {
-      $('meta').textContent = 'Not analysed yet: lyrics only';
-    }
+    showMeta(Math.max(0, st.beatIdx));
     $('simpleBtn').setAttribute('aria-pressed', st.simple);
     const best = window.Music.bestCapo(chords, st.simple);
     // Suggested capo: just the fret number in a green button (0 = no capo).
@@ -198,6 +189,30 @@
     strip.build(st.shapes);
     st.beatIdx = -2;
     savePrefs();
+  }
+
+  /** The section (time signature and tempo) at beat i: the last one starting at or before it. */
+  function sectionAt(i) {
+    const secs = st.song.sections;
+    if (!secs || !secs.length) return { beat: 0, timeSig: st.song.timeSig, bpm: st.song.bpm };
+    let s = secs[0];
+    for (const x of secs) if (x.beat <= i) s = x;
+    return s;
+  }
+
+  /** Artist · title · tempo · time signature, of the section playing at beat i. The key estimate is
+   *  only used for sharp/flat spelling; it isn't reliable enough to show. */
+  function showMeta(i) {
+    if (!st.song) { st.metaSection = null; $('meta').textContent = 'Not analysed yet: lyrics only'; return; }
+    const s = sectionAt(i);
+    st.metaSection = s;
+    // A "?" after the tempo or time signature: the analyser wasn't sure (gridCheck.doubts),
+    // unless someone's tap hint set this section.
+    const doubts = s.hint ? [] : (st.song.gridCheck && st.song.gridCheck.doubts) || [];
+    const unsure = (...kinds) => (kinds.some((k) => doubts.includes(k)) ? '?' : '');
+    const parts = [st.song.artist, st.song.title, `${s.bpm || '?'} bpm${unsure('level', 'split', 'unsteady')}`];
+    if (s.timeSig) parts.push(s.timeSig + unsure('meter', 'split'));
+    $('meta').textContent = parts.join(' · ');
   }
 
   // ---------------------------------------------------------------- beat grid
@@ -267,6 +282,9 @@
         }
         strip.setBeat(i);
         st.beatIdx = i;
+        if (st.song.sections && st.song.sections.length > 1 && sectionAt(Math.max(0, i)) !== st.metaSection) {
+          showMeta(Math.max(0, i));
+        }
       }
     }
     if (st.lines.length) {
@@ -357,6 +375,38 @@
       st.pendingSeek = null;
       shown = 0; lastRaw = -1; // don't let the flicker guard hold the clock at the loop end
       player.seekTo(L.start, true);
+    }
+  }
+
+  // ---------------------------------------------------------------- tap hint (fix the beat)
+  function closeTapHint() {
+    if (window.TapHint.isOpen()) window.TapHint.close();
+    $('tapBtn').setAttribute('aria-pressed', 'false');
+  }
+
+  function onTapButton(btn) {
+    if (window.TapHint.isOpen()) { closeTapHint(); return; }
+    if (!st.song) { brief('Fixing the beat needs an analysed song', btn); return; }
+    if (!window.Account.isSignedIn()) { brief('Log in to help fix the beat', btn); return; }
+    const playing = () => playerReady && !st.inAd && player.getPlayerState() === YT.PlayerState.PLAYING;
+    window.TapHint.open({
+      time: () => (playing() ? now() : null),
+      position: () => (playerReady ? now() : 0),
+      send: sendTapHint,
+    });
+    btn.setAttribute('aria-pressed', 'true');
+  }
+
+  /** Send the hint; the song is queued to be analysed again with it. Resolves true when sent. */
+  async function sendTapHint(hint) {
+    try {
+      await window.Account.call('sendHint', { id: st.id, hint });
+      $('tapBtn').setAttribute('aria-pressed', 'false');
+      brief('Thanks! The song is queued to be analysed again with your taps', $('tapBtn'));
+      return true;
+    } catch (err) {
+      if (err.status !== 401) brief(err.message || 'Could not send the taps', $('tapSend'));
+      return false;
     }
   }
 
@@ -700,6 +750,7 @@
       seekTo(st.song.beats[i]);
     });
     $('loopBtn').addEventListener('click', (e) => onLoopButton(e.currentTarget));
+    $('tapBtn').addEventListener('click', (e) => onTapButton(e.currentTarget));
     $('favBtn').addEventListener('click', (e) => toggleFavourite(e.currentTarget));
     window.addEventListener(window.Account.EVENT, () => { loadFavourites(); showBanner(); });
     $('queueBtn').addEventListener('click', (e) => { if (st.id) queueSong(st.id, e.currentTarget); });

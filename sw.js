@@ -1,4 +1,4 @@
-var CACHE = 'stomper-shell-v10';
+var CACHE = 'stomper-shell-v11';
 var API_ORIGIN = 'https://yzyipxvlsoxfphwobfkb.supabase.co';
 var SHELL = [
   './',
@@ -23,6 +23,7 @@ var SHELL = [
   './assets/js/components/chord-strip.js',
   './assets/js/components/account.js',
   './assets/js/components/jp-logo.js',
+  './assets/js/components/tap-hint.js',
   './assets/js/pages/player.js',
   './main.js'
 ];

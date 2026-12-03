@@ -72,6 +72,16 @@ def mark_failed(vid: str, error: str) -> None:
     _post({"action": "queueFailed", "id": vid, "error": error[:500]})
 
 
+def get_hint(vid: str) -> dict | None:
+    """The latest tap hint people sent from the app for this song: {taps, ones, sigs}, or None."""
+    return _post({"action": "hints", "id": vid}).get("hint")
+
+
+def all_hints() -> list[dict]:
+    """The latest tap hint of every song that has one: [{id, hint, created_at, handle}]."""
+    return _post({"action": "hints"})["hints"]
+
+
 def list_songs() -> list[dict]:
     url, _ = _config()
     r = requests.get(url, params={"action": "list"}, timeout=30)

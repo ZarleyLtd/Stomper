@@ -71,11 +71,26 @@ analyzer\.venv\Scripts\python.exe analyzer\evaluate.py             score the son
 analyzer\.venv\Scripts\python.exe analyzer\evaluate.py --fetch     run the models for checked songs not cached yet, then score
 analyzer\.venv\Scripts\python.exe analyzer\evaluate.py --doubts    list cached songs the analyser is unsure about
 analyzer\.venv\Scripts\python.exe analyzer\evaluate.py --template  add new library songs to the answers file
+analyzer\.venv\Scripts\python.exe analyzer\evaluate.py --import-hints  fill blank rows from tap hints sent in the app
 ```
 
-The answers are in `analyzer\eval\truth.tsv`, which has one row per library song. Fill in `bpm` and `timeSig`, and optionally the times in seconds of a few bars' first beat (`downbeats`), from a source a person has checked: the free first page of the sheet music on Musicnotes or Sheet Music Direct, Songsterr or Hooktheory. Don't use BPM databases such as Tunebat or SongBPM, because they make the same double-or-half-tempo and 6/8 mistakes as the analyser. Write the tempo the way a player counts it: quarter notes in 4/4 and 3/4, dotted quarters in 6/8 and 12/8. Each run is compared with the previous one, and songs that changed are marked `FIXED` or `BROKEN`.
+The scores are for the analyser on its own: tap hints are never used when scoring, so a song someone has fixed with a hint still shows what the analyser would get without it.
+
+The answers are in `analyzer\eval\truth.tsv`, which has one row per library song. Fill in `bpm` and `timeSig` (when the time signature changes, give each change with its time in the video, for example `6/8 4/4@1:26`), and optionally the times in seconds of a few bars' first beat (`downbeats`), from a source a person has checked: the free first page of the sheet music on Musicnotes or Sheet Music Direct, Songsterr or Hooktheory. Don't use BPM databases such as Tunebat or SongBPM, because they make the same double-or-half-tempo and 6/8 mistakes as the analyser. Write the tempo the way a player counts it: quarter notes in 4/4 and 3/4, dotted quarters in 6/8 and 12/8. Each run is compared with the previous one, and songs that changed are marked `FIXED` or `BROKEN`.
 
 Each analysed song also stores its `timeSig` and a `gridCheck` saying how sure the beat grid is. When a value is below one of the limits defined just above `beat_grid` in `analyze.py`, the song gets a "doubt", and the app shows a **?** after the tempo or the time signature. The limits are first guesses. Use the `Doubts:` line of the evaluation to tune them: ideally every wrong song is flagged and few right songs are. Songs analysed before this change have no cache and no `gridCheck`. `reanalyse.py --all` fills in both.
+
+## Sections and tap hints
+
+The analyser splits a song into sections where its tempo changes for good, and gives each section its own time signature and tempo (`sections` in the song: the beat where each starts, its `timeSig` and `bpm`). The song's top-level `timeSig` and `bpm` are those of the longest section.
+
+From beat timing alone, the analyser can't always tell 6/8 from 2/4, or a swung 4/4 from 6/8 or 12/8. Every split of the beat into threes is therefore flagged as a doubt (**?** in the app). The fix is a tap hint: in the app, a connected user taps the metronome button (left of Loop), plays the song, picks the time signature (and picks again where it changes), and taps **Beat** on each counted beat and **1** on each bar's first beat. **Send** saves the hint (`stomper.hints`) and queues the song again, so the next `analyze.bat` run re-analyses it. That run, and every later one (`reanalyse.py` included), uses the song's latest hint:
+
+- the tap speed sets the beat speed of the sections it covers (in 6/8 and 12/8 the taps are dotted quarters, so the grid is a third of that);
+- a picked time signature sets the bar length of its section, and the first one also covers the start of its section. A change is moved to a tempo change within 8 seconds, otherwise it starts a new section there;
+- each tapped **1** strongly pulls a bar line onto the nearest beat.
+
+The beats themselves still come from the model, so small slips in the taps don't move them.
 
 ## Add a list of songs (batch)
 

@@ -4,6 +4,9 @@ Usage:  .venv\\Scripts\\python.exe evaluate.py             score the songs in ev
         .venv\\Scripts\\python.exe evaluate.py --fetch     first run the models for truth songs not cached yet
         .venv\\Scripts\\python.exe evaluate.py --doubts    list every cached song the grid is unsure about
         .venv\\Scripts\\python.exe evaluate.py --template  add library songs missing from truth.tsv (blank)
+        .venv\\Scripts\\python.exe evaluate.py --import-hints  fill blank rows from tap hints sent in the app
+
+Scores are for the analyser on its own: tap hints are not used when scoring.
 
 The models' raw output for each song is cached in cache\\<videoId>.json (git-ignored) whenever a song
 is analysed, so changing beat_grid in analyze.py and re-scoring takes seconds. Each run is compared
@@ -13,7 +16,9 @@ eval\\truth.tsv: one song per line, tab-separated, '#' lines are comments. Fill 
 a human source (sheet music first page, Songsterr, Hooktheory), not from BPM databases, which have
 the same double/half-tempo and 6/8 mistakes as the analyser. Blank values are not scored.
   bpm        as a player counts it: quarter notes in x/4, dotted quarters in 6/8 and 12/8
-  timeSig    4/4, 3/4, 6/8, 12/8 ...
+  timeSig    4/4, 3/4, 6/8, 12/8 ... When it changes, list each change with its time in the YouTube
+             video: "6/8 4/4@1:26" = 6/8 from the start, 4/4 from 1:26. Each section is scored on
+             the bar length the grid uses there.
   downbeats  optional: times (s, space-separated) of a few bars' "1" in the YouTube video
 """
 import argparse
@@ -67,12 +72,41 @@ def downbeat_hits(beats, bars: list[int], times: list[float]) -> tuple[int, int]
     return hits, len(times)
 
 
+def parse_secs(s: str) -> float:
+    """'86' or '1:26' -> seconds."""
+    m, _, sec = s.rpartition(":")
+    return (int(m) * 60 if m else 0) + float(sec)
+
+
+def sig_sections(spec: str) -> list[tuple[float, str]]:
+    """'6/8 4/4@1:26' -> [(0, '6/8'), (86, '4/4')]: a time signature from the start, then changes."""
+    out = []
+    for part in spec.split():
+        sig, _, at = part.partition("@")
+        out.append((parse_secs(at) if at else 0.0, sig))
+    return out
+
+
+def section_sigs(beats, bars: list[int], sections: list[tuple[float, str]]) -> list[tuple[str, str]]:
+    """Per truth section: (wanted, what the grid's bars there amount to). The grid's time signature
+    in a section comes from its most common bar length there, as for the whole song (_time_sig).
+    Bars that straddle a change are left out."""
+    from collections import Counter
+    out = []
+    for k, (t0, want) in enumerate(sections):
+        t1 = sections[k + 1][0] if k + 1 < len(sections) else float("inf")
+        lens = [j - i for i, j in zip(bars[:-1], bars[1:]) if beats[i] >= t0 and beats[j] <= t1]
+        got = analyze._time_sig(Counter(lens).most_common(1)[0][0]) if lens else "?"
+        out.append((want, got))
+    return out
+
+
 def run_grid(vid: str) -> dict | None:
     raw = analyze.load_raw(vid)
     if not raw:
         return None
     beats, bars, _, check = analyze.grid_from_raw(raw)
-    return {"beats": beats, "bars": bars, "check": check, "bpm": analyze.song_bpm(beats, check["timeSig"])}
+    return {"beats": beats, "bars": bars, "check": check, "bpm": check["bpm"]}
 
 
 def score() -> None:
@@ -97,7 +131,14 @@ def score() -> None:
             cells.append(f"{g['bpm']} {res['bpmVerdict']}")
         else:
             cells.append(f"{g['bpm']} -")
-        if r["timeSig"]:
+        if r["timeSig"] and len(sig_sections(r["timeSig"])) > 1:  # changes during the song
+            secs = section_sigs(g["beats"], g["bars"], sig_sections(r["timeSig"]))
+            ok = sum(w == got for w, got in secs)
+            res["timeSigOk"] = ok == len(secs)
+            res["timeSigSections"] = [f"{got} (want {w})" for w, got in secs]
+            wrong |= not res["timeSigOk"]
+            cells.append(f"{ok}/{len(secs)} sections")
+        elif r["timeSig"]:
             res["timeSigOk"] = g["check"]["timeSig"] == r["timeSig"]
             wrong |= not res["timeSigOk"]
             cells.append(f"{g['check']['timeSig']} {'ok' if res['timeSigOk'] else 'want ' + r['timeSig']}")
@@ -121,6 +162,8 @@ def score() -> None:
         if was and was.get("wrong") != wrong:
             change = "  << FIXED" if not wrong else "  << BROKEN"
         print(f"{name:40} {cells[0]:>14} {cells[1]:>12} {cells[2]:>6}  {','.join(res['doubts']) or '-'}{change}")
+        if not res.get("timeSigOk", True) and "timeSigSections" in res:
+            print(f"{'':40}   sections: {', '.join(res['timeSigSections'])}")
         results[r["id"]] = res
 
     n = len(results)
@@ -186,6 +229,45 @@ def doubts() -> None:
           f"eval/truth.tsv is the quickest way to tune the limits in analyze.py.")
 
 
+def fmt_secs(t: float) -> str:
+    s = max(0, round(t))
+    return f"{s // 60}:{s % 60:02d}"
+
+
+def import_hints() -> None:
+    """Tap hints people sent in the app are hand-checked answers too: fill in the time signature
+    (and the tempo, from the taps, when the time signature doesn't change) of rows still blank."""
+    from stomper_api import all_hints
+    hints = {h["id"]: h for h in all_hints()}
+    lines = TRUTH.read_text(encoding="utf-8").splitlines()
+    n = 0
+    for k, ln in enumerate(lines):
+        if ln.startswith("#") or not ln.strip():
+            continue
+        f = (ln.split("\t") + [""] * len(COLS))[:len(COLS)]
+        h = hints.get(f[0])
+        if not h or f[3] or f[4]:
+            continue
+        sigs: list[tuple[float, str]] = []
+        for t, sig in sorted(h["hint"].get("sigs") or []):
+            if not sigs or sig != sigs[-1][1]:
+                sigs.append((t, sig))
+        if sigs:
+            f[4] = " ".join([sigs[0][1]] + [f"{sig}@{fmt_secs(t)}" for t, sig in sigs[1:]])
+        taps = sorted(h["hint"].get("taps") or [])
+        if len(taps) >= 8 and len(sigs) <= 1:
+            gaps = [b - a for a, b in zip(taps, taps[1:])]
+            g = sorted(gaps)[len(gaps) // 2]
+            good = [x for x in gaps if abs(math.log(x / g)) < 0.4]
+            f[3] = f"{60 / (sum(good) / len(good)):.1f}"
+        if f[3] or f[4]:
+            f[6] = f"tap hint ({h.get('handle') or '?'}, {str(h.get('created_at'))[:10]})"
+            lines[k] = "\t".join(f)
+            n += 1
+    TRUTH.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"Filled {n} row(s) from {len(hints)} tap hint(s).")
+
+
 def template() -> None:
     have = {r["id"] for r in read_truth()}
     new = [s for s in library_names().values() if s["id"] not in have]
@@ -206,11 +288,14 @@ if __name__ == "__main__":
     g.add_argument("--fetch", action="store_true", help="run the models for truth songs not cached, then score")
     g.add_argument("--doubts", action="store_true", help="list cached songs the grid is unsure about")
     g.add_argument("--template", action="store_true", help="add library songs missing from truth.tsv")
+    g.add_argument("--import-hints", action="store_true", help="fill blank truth rows from tap hints")
     a = ap.parse_args()
     if a.doubts:
         doubts()
     elif a.template:
         template()
+    elif a.import_hints:
+        import_hints()
     else:
         if a.fetch:
             fetch()

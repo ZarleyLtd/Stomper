@@ -142,6 +142,22 @@ button { font: inherit; color: inherit; }
 .fav-btn[aria-pressed="true"] svg { fill: currentColor; }
 .meta { padding: 0 16px 6px; font-size: 12px; color: var(--muted); }
 
+/* tap hint: tap along to the song to correct the beat grid */
+.tap-panel { margin: 0 12px 8px; padding: 8px 10px 10px; border: 1px solid var(--accent); border-radius: 10px; }
+.tap-howto { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
+.tap-howto b { color: inherit; }
+.tap-sigs { display: flex; gap: 6px; margin-bottom: 8px; }
+.tap-sigs .pill { flex: 1; padding: 6px 0; font-weight: 700; }
+.tap-pads { display: flex; gap: 8px; }
+.tap-pad { flex: 3; height: 72px; border: 1px solid var(--line); border-radius: 10px; background: var(--cell);
+  font-size: 22px; font-weight: 700; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.tap-pad.one { flex: 2; color: var(--accent); border-color: var(--accent); }
+.tap-pad.hit { animation: tap-hit .15s ease-out; }
+@keyframes tap-hit { from { background: var(--accent); color: var(--accent-ink); } }
+.tap-foot { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.tap-status { flex: 1; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tap-foot .pill { padding: 6px 14px; }
+
 .notice { margin: 8px 12px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 10px; font-size: 14px; }
 .notice p { margin: 4px 0; }
 .notice code { background: var(--cell); padding: 2px 6px; border-radius: 6px; word-break: break-all; }

@@ -8,6 +8,8 @@ Saves the song to Supabase (stomper.songs, through the stomper-api Edge Function
 so it appears in the app's Song Library on the next reload. No commit or push needed.
 Every run also works through the queue (songs connected users queued in the app);
 a song that fails is marked failed with the error and the run moves on.
+A tap hint sent from the app (Fix the beat) queues an analysed song again; every analysis of a
+song uses its latest hint (see beat_grid).
 --no-queue analyses only the songs named.
 --title / --artist override what YouTube reports (only with a single song).
 --file also writes ../songs/<videoId>.json locally instead of saving (for testing); it skips the queue.
@@ -271,12 +273,16 @@ def _meter(grid: np.ndarray, downs: np.ndarray, step: float) -> tuple[int, float
     return best, sum(w for L, w in weight.items() if L % best == 0) / sum(weight.values())
 
 
-def _bar_lines(grid: np.ndarray, downs: np.ndarray, chords: list[str], meter: int) -> list[int]:
+def _bar_lines(grid: np.ndarray, downs: np.ndarray, chords: list[str], meters: np.ndarray,
+               extra: np.ndarray | None = None) -> list[int]:
     """Choose the downbeats on a regular beat grid (dynamic programming over the position in the bar).
-    Bars advance one beat at a time through the meter; a bar may end a beat or more early, or run
-    one beat long, but only at a cost that a single stray downbeat can't pay for, so the phase only
-    moves when several bars of evidence (detected downbeats, chord changes) agree."""
-    n, M = len(grid), meter
+    meters[i] is the bar length (in grid beats) at beat i; it changes only between sections, where
+    a new bar may start from any position at no cost. Bars advance one beat at a time; a bar may
+    end a beat or more early, or run one beat long, but only at a cost that a single stray downbeat
+    can't pay for, so the phase only moves when several bars of evidence (detected downbeats, chord
+    changes, tapped "1"s in `extra`) agree."""
+    n = len(grid)
+    meters = np.asarray(meters, int)
     step = float(np.median(np.diff(grid)))
     reward = np.zeros(n)
     for d in downs:
@@ -286,23 +292,31 @@ def _bar_lines(grid: np.ndarray, downs: np.ndarray, chords: list[str], meter: in
     for i in range(1, n):
         if chords[i] != chords[i - 1]:
             reward[i] += 0.5
+    if extra is not None:
+        reward += extra
     JUMP = 3.0
-    S = M + 1  # positions 0..M-1, plus M = an extra (5th in 4/4) beat
+    E = int(meters.max())  # positions 0..M-1 of the current meter, plus E = an extra (5th in 4/4) beat
+    S = E + 1
     score = np.full((n, S), -np.inf)
     back = np.zeros((n, S), int)
-    score[0, :M] = 0.0
+    score[0, :meters[0]] = 0.0
     score[0, 0] = reward[0]
     for i in range(1, n):
-        prev = score[i - 1]
+        prev, M = score[i - 1], int(meters[i])
+        boundary = M != meters[i - 1]
         for pos in range(S):
-            cands = []
+            cands = [(-np.inf, 0)]
             if pos == 0:
-                cands.append((prev[M - 1], M - 1))           # normal bar
-                cands.append((prev[M], M))                   # after a long bar
-                cands += [(prev[q] - JUMP, q) for q in range(M - 1)]  # a short bar
-            elif pos == M:
-                cands.append((prev[M - 1] - JUMP, M - 1))    # a long bar
-            else:
+                if boundary:
+                    cands += [(prev[q], q) for q in range(S)]        # the new section's first bar
+                else:
+                    cands.append((prev[M - 1], M - 1))           # normal bar
+                    cands.append((prev[E], E))                   # after a long bar
+                    cands += [(prev[q] - JUMP, q) for q in range(M - 1)]  # a short bar
+            elif pos == E:
+                if not boundary:
+                    cands.append((prev[M - 1] - JUMP, M - 1))    # a long bar
+            elif pos < M:
                 cands.append((prev[pos - 1], pos - 1))
             v, q = max(cands)
             score[i, pos] = v + (reward[i] if pos == 0 else 0.0)
@@ -316,9 +330,50 @@ def _bar_lines(grid: np.ndarray, downs: np.ndarray, chords: list[str], meter: in
     return [i for i, st in enumerate(states) if st == 0]
 
 
+SIG_METER = {"2/4": 2, "3/4": 3, "4/4": 4, "6/8": 6, "9/8": 9, "12/8": 12}
+COMPOUND = {"6/8", "9/8", "12/8"}  # grid beats are eighth notes, counted in dotted quarters (3 each)
+
+
 def _time_sig(meter: int) -> str:
     """Grid beats per bar -> time signature. 6 grid beats are eighth notes (two dotted-quarter beats)."""
-    return {3: "3/4", 4: "4/4", 6: "6/8"}.get(meter, f"{meter}/4")
+    return {v: k for k, v in SIG_METER.items()}.get(meter, f"{meter}/4")
+
+
+TEMPO_CUT = 0.15         # a lasting tempo change of about 16% or more starts a new section
+MIN_SECTION_BEATS = 16   # ... and sections are at least this long
+SNAP_HINT_S = 8.0        # a hinted time-signature change this close to a tempo change is put there
+HINT_DOWNBEAT = 4.0      # bar-line reward for each tapped "1" (a detected downbeat is worth 1)
+
+
+def _tempo_cuts(grid: np.ndarray) -> list[float]:
+    """Times where the grid's tempo changes for good (the median spacing of the 8 beats after
+    differs from the 8 before by TEMPO_CUT or more), at least MIN_SECTION_BEATS apart."""
+    iv = np.diff(grid)
+    n, W = len(iv), 8
+    if n < 2 * MIN_SECTION_BEATS:
+        return []
+    s = np.zeros(n)
+    for i in range(W, n - W + 1):
+        s[i] = abs(np.log(np.median(iv[i:i + W]) / np.median(iv[i - W:i])))
+    cuts: list[int] = []
+    for i in np.argsort(-s):
+        if s[i] < TEMPO_CUT:
+            break
+        if (MIN_SECTION_BEATS <= i <= n - MIN_SECTION_BEATS
+                and all(abs(int(i) - c) >= MIN_SECTION_BEATS for c in cuts)):
+            cuts.append(int(i))
+    return sorted(float(grid[c]) for c in cuts)
+
+
+def _hint_taps(times, t0: float, t1: float) -> float | None:
+    """Median spacing of the taps between t0 and t1 (gaps far from the typical one are dropped),
+    or None with fewer than 5 usable gaps."""
+    t = np.sort(np.asarray([x for x in times if t0 <= x < t1], float))
+    if len(t) < 6:
+        return None
+    g = np.diff(t)
+    g = g[np.abs(np.log(g / np.median(g))) < 0.4]
+    return float(np.median(g)) if len(g) >= 5 else None
 
 
 # Confidence limits: below these, the matching doubt is reported (shown as "?" in the app).
@@ -326,7 +381,7 @@ def _time_sig(meter: int) -> str:
 MIN_STEADY = 0.5        # share of the song where the model's beats are evenly spaced
 MIN_LEVEL_SHARE = 0.6   # share of the steady part that is at the chosen beat level (else maybe half/double)
 MIN_SPLIT_EVIDENCE = 0.05  # share of the song where the model's faster beats show 2 vs 3 subdivisions
-MAX_SPLIT_RATIO = 0.6   # runner-up / winner of those two; near 1 = coin flip between 4/4 and 6/8
+MAX_SPLIT_RATIO = 0.6   # (splits into 3 are always flagged) runner-up / winner of those two; near 1 = coin flip between 4/4 and 6/8
 MIN_METER_AGREE = 0.6   # share of detected downbeat gaps that agree on the bar length
 MIN_BAR_FIT = 0.5       # share of detected downbeats that land on the chosen bar lines
 
@@ -340,23 +395,32 @@ DOUBT_TEXT = {
 
 
 def beat_grid(beats: np.ndarray, downbeats: np.ndarray, start: float, end: float,
-              segs: list) -> tuple[np.ndarray, list[int], dict]:
+              segs: list, hint: dict | None = None) -> tuple[np.ndarray, list[int], dict]:
     """Turn the model's beats and downbeats into a regular grid: (beat times, downbeat indices, check),
-    where check holds the time signature and how sure each guess was (see grid_check).
+    where check holds the time signature and tempo of each section and how sure each guess was.
 
     The beat model (without its DBN smoothing) flips between the real beat and half, double or
     triple speed for whole sections, and adds the odd stray beat; its downbeats can be steady
     (4 Non Blondes) or very noisy (AC/DC). So: (1) the beat level is the one covering most of
     the song's time, and sections at a multiple of it are folded onto it, while a real tempo
-    change is kept; (2) the meter comes from the detected downbeats; (3) bar lines are chosen
-    on that grid by _bar_lines. Beats before `start` (e.g. a click before the song) are dropped."""
+    change is kept and starts a new section; (2) each section's meter comes from the detected
+    downbeats in it; (3) bar lines are chosen on that grid by _bar_lines. Beats before `start`
+    (e.g. a click before the song) are dropped.
+
+    hint (optional, from a person tapping along in the app; times in the video's seconds):
+      taps: times of the beat as they count it (dotted quarters in 6/8), giving the beat level;
+      ones: times of bar starts ("1"), strong evidence for the bar lines;
+      sigs: [[time, "6/8"], ...] time signatures from that time on (the first one also covers the
+            start of its section); a change is put at the nearest tempo change when one is close."""
     beats = np.sort(np.asarray(beats, float))
     beats = beats[(beats >= start - 0.1) & (beats <= end + 0.1)]
     downs = np.sort(np.asarray(downbeats, float))
     downs = downs[(downs >= start - 0.1) & (downs <= end + 0.1)]
     if len(beats) < 8:
         idx = [int(np.argmin(np.abs(beats - d))) for d in downs] if len(beats) else []
-        return beats, idx, {"timeSig": "4/4", "doubts": ["unsteady"]}
+        return beats, idx, {"timeSig": "4/4", "bpm": song_bpm(beats, "4/4"),
+                            "sections": [{"beat": 0, "timeSig": "4/4", "bpm": song_bpm(beats, "4/4")}],
+                            "doubts": ["unsteady"]}
 
     iv = np.diff(beats)
     mid = (beats[:-1] + beats[1:]) / 2
@@ -372,8 +436,10 @@ def beat_grid(beats: np.ndarray, downbeats: np.ndarray, start: float, end: float
     cum = np.cumsum(iv[steady][order])
     ref = float(local[steady][order][np.searchsorted(cum, cum[-1] / 2)])  # time-weighted median level
 
-    def build(level: float) -> tuple[np.ndarray, float]:
-        fold = np.array([min((1 / 3, 1 / 2, 1, 2, 3), key=lambda c: abs(np.log(L * c / level))) for L in local])
+    def build(levels: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Grid with each window's beats folded (x1/3 .. x3) onto that window's target level."""
+        fold = np.array([min((1 / 3, 1 / 2, 1, 2, 3), key=lambda c: abs(np.log(L * c / lv)))
+                         for L, lv in zip(local, levels)])
         target = local * fold
         # Unsteady windows: carry the tempo over from the steady ones on either side.
         target = np.interp(mid, mid[steady], target[steady])
@@ -382,58 +448,191 @@ def beat_grid(beats: np.ndarray, downbeats: np.ndarray, start: float, end: float
 
         def period(t: float) -> float:
             return float(tgt[min(int(np.searchsorted(mid, t)), len(tgt) - 1)])
-        grid = _track(beats, period, start, end)
-        return grid, float(np.median(np.diff(grid)))
+        return _track(beats, period, start, end), fold
 
-    # How much of the steady part is at the chosen level. Low when the model spends long
-    # stretches at double or half speed, so the level choice could have gone the other way.
-    level_share = float(iv[steady & (np.abs(np.log(local / ref)) < 0.15)].sum() / iv[steady].sum())
-    grid, step = build(ref)
-    meter, meter_agree = _meter(grid, downs, step)
-    split = None
-    if meter == 2 and step > 0.6:
-        # 2 slow beats a bar: the real beat is faster. Split each beat in two (2/4, 4/4), or in
-        # three when the music is compound (6/8, e.g. a slow doo-wop or waltz feel). The model's
-        # own faster sections tell which: it plays beats at a third or a half of the slow one.
-        def share(div: int) -> float:
-            return float(iv[steady & (np.abs(np.log(local * div / ref)) < 0.15)].sum())
-        s2, s3 = share(2), share(3)
-        by = 3 if s3 > s2 else 2
-        split = {"by": by, "share2": round(float(s2 / iv.sum()), 3), "share3": round(float(s3 / iv.sum()), 3)}
-        grid, step = build(ref / by)
-        meter, meter_agree = _meter(grid, downs, step)
-    while meter >= 8 and meter % 2 == 0:
-        meter //= 2
-    if meter < 3:
-        meter = 4
+    def per_window(cuts: list[float], lv: list[float]) -> np.ndarray:
+        return np.asarray(lv, float)[np.searchsorted(cuts, mid, side="right")]
+
+    def section_steps(grid: np.ndarray, cuts: list[float]) -> list[float]:
+        k = np.searchsorted(cuts, grid[:-1], side="right")
+        gi = np.diff(grid)
+        return [float(np.median(gi[k == j])) if (k == j).any() else ref for j in range(len(cuts) + 1)]
+
+    # 1. One level for the whole song; then sections where the tempo really changes.
+    grid, fold = build(np.full(len(mid), ref))
+    cuts = _tempo_cuts(grid)
+    if cuts:
+        # Each section keeps its own tempo. A section that only differs from its neighbour by the
+        # fold choice (its model beats were folded x2 where x3 would match, or the other way round:
+        # a 3/2 ratio) is the same music, so it takes the neighbour's level and the cut goes away.
+        lv = section_steps(grid, cuts)
+        wsec = np.searchsorted(cuts, mid, side="right")
+        for j in range(len(lv)):
+            if not (wsec == j).any() or np.median(fold[wsec == j]) == 1:
+                continue
+            for nb in (j - 1, j + 1):
+                if 0 <= nb < len(lv) and min(abs(np.log(lv[j] / lv[nb] / r)) for r in (1.5, 2 / 3)) < 0.06:
+                    lv[j] = lv[nb]
+                    break
+        grid, fold = build(per_window(cuts, lv))
+        cuts = _tempo_cuts(grid)
+
+    # 2. The hint's time-signature changes become section cuts too (snapped to a nearby tempo change).
+    hint = hint or {}
+    marks: list[list] = []  # [time from which it applies, sig]
+    for t, sig in sorted((float(t), s) for t, s in hint.get("sigs") or [] if s in SIG_METER):
+        if marks and sig == marks[-1][1]:
+            continue
+        if not marks:  # the first one also covers the start of its section
+            marks.append([max([-np.inf] + [c for c in cuts if c <= t]), sig])
+            continue
+        near = [c for c in cuts if abs(c - t) <= SNAP_HINT_S]
+        at = min(near, key=lambda c: abs(c - t)) if near else t
+        if not near:
+            cuts = sorted(cuts + [at])
+        marks.append([at, sig])
+
+    bounds = [-np.inf] + cuts + [np.inf]
+    nsec = len(cuts) + 1
+    steps = section_steps(grid, cuts)
+    taps = hint.get("taps") or []
+    lv = list(steps) if len(cuts) else [ref]
+    base = list(lv)  # level before any split, for the level-share check
+    hinted: list[str | None] = []
+    meters: list[int] = []
+    agrees: list[float] = []
+    splits: list[dict | None] = []
+    for j in range(nsec):
+        t0, t1 = bounds[j], bounds[j + 1]
+        sig = None
+        for at, s in marks:
+            if at <= (max(t0, grid[0]) + min(t1, grid[-1])) / 2:
+                sig = s
+        hinted.append(sig)
+        tap = _hint_taps(taps, t0, t1)
+        if sig or tap:
+            # The person's count: taps are the counted beat (a dotted quarter in compound time).
+            if tap:
+                lv[j] = tap / 3 if sig in COMPOUND else tap
+            elif sig in COMPOUND and steps[j] > 0.3:
+                lv[j] = steps[j] / 3  # the grid is at the dotted-quarter level; go to eighths
+            base[j] = lv[j]
+        meters.append(0)
+        agrees.append(1.0)
+        splits.append(None)
+        if sig:
+            continue
+        sel = (grid >= t0) & (grid < t1)
+        if sel.sum() < 8:
+            continue
+        step = float(np.median(np.diff(grid[sel])))
+        m, _ = _meter(grid[sel], downs[(downs >= t0) & (downs < t1)], step)
+        if m == 2 and step > 0.6 and not tap:
+            # 2 slow beats a bar: the real beat is faster. Split each beat in two (2/4, 4/4), or in
+            # three when the music is compound (6/8, e.g. a slow doo-wop or waltz feel). The model's
+            # own faster sections tell which: it plays beats at a third or a half of the slow one.
+            insec = steady & (mid >= t0) & (mid < t1)
+
+            def share(div: int) -> float:
+                return float(iv[insec & (np.abs(np.log(local * div / lv[j])) < 0.15)].sum())
+            s2, s3 = share(2), share(3)
+            by = 3 if s3 > s2 else 2
+            span = float(iv[(mid >= t0) & (mid < t1)].sum())
+            splits[j] = {"by": by, "share2": round(s2 / span, 3), "share3": round(s3 / span, 3)}
+            lv[j] /= by
+
+    if lv != steps or not cuts:
+        grid, _ = build(per_window(cuts, lv))
+
+    # 3. Each section's meter on the final grid.
+    sec_of_beat = np.searchsorted(cuts, grid, side="right")
+    for j in range(nsec):
+        if hinted[j]:
+            meters[j] = SIG_METER[hinted[j]]
+            continue
+        sel = sec_of_beat == j
+        if sel.sum() < 8:
+            meters[j] = 4
+            continue
+        t0, t1 = bounds[j], bounds[j + 1]
+        step = float(np.median(np.diff(grid[sel])))
+        m, agrees[j] = _meter(grid[sel], downs[(downs >= t0) & (downs < t1)], step)
+        while m >= 8 and m % 2 == 0:
+            m //= 2
+        meters[j] = 4 if m < 3 else m
+
     chords = chords_per_beat(grid, segs, end)
-    bars = _bar_lines(grid, downs, chords, meter)
+    step = float(np.median(np.diff(grid)))
+    extra = np.zeros(len(grid))
+    for t in hint.get("ones") or []:
+        i = int(np.argmin(np.abs(grid - float(t))))
+        if abs(grid[i] - float(t)) < 0.35 * step:
+            extra[i] += HINT_DOWNBEAT
+    bars = _bar_lines(grid, downs, chords, np.asarray(meters)[sec_of_beat],
+                      extra if extra.any() else None)
+
+    # Sections for the app: where each starts (its first bar line), its time signature and tempo.
+    sections = []
+    for j in range(nsec):
+        idx = np.flatnonzero(sec_of_beat == j)
+        if len(idx) < 2:
+            continue
+        first = next((b for b in bars if b >= idx[0]), int(idx[0])) if j else 0
+        sig = _time_sig(meters[j])
+        bpm = song_bpm(grid[idx], sig)
+        secs = float(grid[idx[-1]] - grid[idx[0]])
+        if sections and sections[-1]["timeSig"] == sig and abs(np.log(bpm / sections[-1]["bpm"])) < 0.08:
+            sections[-1]["_secs"] += secs  # same as the one before: no visible change, so merge
+            continue
+        sections.append({"beat": int(first), "timeSig": sig, "bpm": bpm, "hint": bool(hinted[j]), "_secs": secs})
+    main = max(sections, key=lambda s: s["_secs"])  # the song's headline time signature and tempo
+    for s in sections:
+        s.pop("_secs")
+        if not s["hint"]:
+            s.pop("hint")
 
     # Share of the model's downbeats (those near a grid beat) that the chosen bar lines kept.
     near = [int(np.argmin(np.abs(grid - d))) for d in downs if np.abs(grid - d).min() < 0.3 * step]
     bar_set = set(bars)
     bar_fit = sum(i in bar_set for i in near) / len(near) if near else 0.0
 
+    # How much of the steady, un-hinted part is at its section's chosen level. Low when the model
+    # spends long stretches at double or half speed, so the level choice could have gone the other way.
+    wsec = np.searchsorted(cuts, mid, side="right")
+    free = steady & np.array([not hinted[j] for j in wsec])
+    wbase = np.asarray(base)[wsec]
+    level_share = float(iv[free & (np.abs(np.log(local / wbase)) < 0.15)].sum() / iv[free].sum()) if free.any() else 1.0
+    span = np.array([float(iv[wsec == j].sum()) for j in range(nsec)])
+    unhinted = np.array([not h for h in hinted])
+    meter_agree = float((np.asarray(agrees) * span)[unhinted].sum() / span[unhinted].sum()) if unhinted.any() else 1.0
+
     doubts = []
     if steady_share < MIN_STEADY:
         doubts.append("unsteady")
     if level_share < MIN_LEVEL_SHARE:
         doubts.append("level")
-    if split:
-        hi, lo = max(split["share2"], split["share3"]), min(split["share2"], split["share3"])
-        if hi < MIN_SPLIT_EVIDENCE or lo > MAX_SPLIT_RATIO * hi:
+    for j, sp in enumerate(splits):
+        hi, lo = (max(sp["share2"], sp["share3"]), min(sp["share2"], sp["share3"])) if sp else (0, 0)
+        # Splitting into 3 is always doubtful: a swung or shuffled 4/4 has the same triplet
+        # subdivisions as 6/8, and only the bar length (which the model often halves) tells them apart.
+        if sp and span[j] >= 0.25 * span.sum() and (sp["by"] == 3 or hi < MIN_SPLIT_EVIDENCE
+                                                     or lo > MAX_SPLIT_RATIO * hi):
             doubts.append("split")
+            break
     if meter_agree < MIN_METER_AGREE:
         doubts.append("meter")
     if bar_fit < MIN_BAR_FIT:
         doubts.append("bars")
     check = {
-        "timeSig": _time_sig(meter),
+        "timeSig": main["timeSig"],
+        "bpm": main["bpm"],
+        "sections": sections,
         "steady": round(steady_share, 3),
         "levelShare": round(level_share, 3),
         "meterAgree": round(meter_agree, 3),
         "barFit": round(bar_fit, 3),
-        "split": split,
+        "split": next((s for s in splits if s), None),
+        "hinted": bool(marks or taps or hint.get("ones")),
         "doubts": doubts,
     }
     return grid, bars, check
@@ -513,13 +712,23 @@ def fetch_raw(vid: str) -> dict:
         shutil.rmtree(work, ignore_errors=True)
 
 
-def grid_from_raw(raw: dict) -> tuple[np.ndarray, list[int], list[str], dict]:
+def grid_from_raw(raw: dict, hint: dict | None = None) -> tuple[np.ndarray, list[int], list[str], dict]:
     """The grid steps after the models: (beat times, downbeat indices, chord per beat, check)."""
     segs = [tuple(s) for s in raw["segs"]]
     beats, down_idx, check = beat_grid(np.array(raw["beats"]), np.array(raw["downbeats"]),
-                                       raw["start"], raw["end"], segs)
+                                       raw["start"], raw["end"], segs, hint)
     chords = chords_per_beat(beats, segs, raw["duration"] or segs[-1][1])
     return beats, down_idx, chords, check
+
+
+def song_hint(vid: str) -> dict | None:
+    """The latest tap hint people sent for the song from the app, if any (see beat_grid)."""
+    from stomper_api import get_hint
+    try:
+        return get_hint(vid)
+    except (Exception, SystemExit) as e:  # no hint is fine: analyse without one
+        print(f"[{vid}] hint lookup failed: {_why(e)}")
+        return None
 
 
 # ---------------------------------------------------------------- main
@@ -533,16 +742,18 @@ def analyse(arg: str, title: str | None = None, artist_name: str | None = None, 
         artist, track = artist_name or artist, title or track
         duration = raw["duration"]
         print(f"[{vid}] {artist} - {track} ({duration:.0f}s); embeddable={info.get('playable_in_embed')}")
-        beats, down_idx, chords, check = grid_from_raw(raw)
+        hint = song_hint(vid)
+        beats, down_idx, chords, check = grid_from_raw(raw, hint)
         doubts = ", ".join(DOUBT_TEXT[d] for d in check["doubts"]) or "none"
-        print(f"[{vid}] {len(beats)} beats, {len(down_idx)} bars, {check['timeSig']} "
-              f"(music {raw['start']:.1f}-{raw['end']:.1f}s); doubts: {doubts}")
+        parts = " | ".join(f"{s['timeSig']} {s['bpm']} bpm from {beats[s['beat']]:.0f}s" for s in check["sections"])
+        print(f"[{vid}] {len(beats)} beats, {len(down_idx)} bars (music {raw['start']:.1f}-{raw['end']:.1f}s); "
+              f"{parts}{' (tap hint used)' if hint else ''}; doubts: {doubts}")
         print(f"[{vid}] detecting bass notes ...")
         bass = detect_bass(wav, beats, chords)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
-    bpm = song_bpm(beats, check["timeSig"])
+    bpm = check["bpm"]
     lyr = fetch_lyrics(artist, track, duration)
     print(f"[{vid}] lyrics: {'found' if lyr else 'not found'}")
 
@@ -550,9 +761,11 @@ def analyse(arg: str, title: str | None = None, artist_name: str | None = None, 
         "id": vid, "title": track, "artist": artist, "duration": duration, "bpm": bpm,
         "beats": [round(float(b), 3) for b in beats],
         "downbeats": down_idx,
-        "timeSig": check["timeSig"],
+        "timeSig": check["timeSig"],  # and bpm: those of the longest section
+        # Where the time signature or tempo changes: [{beat (index of its first bar line), timeSig, bpm, hint?}]
+        "sections": check["sections"],
         # How sure the beat grid is; "doubts" lists what may be wrong (see DOUBT_TEXT, evaluate.py)
-        "gridCheck": {k: v for k, v in check.items() if k != "timeSig"},
+        "gridCheck": {k: v for k, v in check.items() if k not in ("timeSig", "bpm", "sections")},
         "chords": chords,
         # bass pitch class (0=C .. 11=B) per beat when the chord is an inversion (e.g. C/E), else -1
         "bass": bass,
@@ -589,7 +802,10 @@ def run_queue(tried: set[str]) -> tuple[list[str], list[str]]:
         tried.add(s["id"])
         print(f"\n[{s['id']}] queued: {s.get('artist') or '?'} - {s.get('title') or '?'} ({len(waiting) - 1} more waiting)")
         try:
-            analyse(s["id"])
+            if s.get("analysed"):  # queued again by a tap hint: keep the library's title and artist
+                analyse(s["id"], s.get("title") or None, s.get("artist") or None)
+            else:
+                analyse(s["id"])
             done.append(s["id"])
         except KeyboardInterrupt:
             raise

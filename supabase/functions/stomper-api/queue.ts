@@ -68,10 +68,14 @@ export async function retryRequest(sql: Sql, b: Record<string, unknown>) {
   return { ok: true };
 }
 
-/** Analyzer (write key): songs waiting, oldest first. */
+/** Analyzer (write key): songs waiting, oldest first. `analysed` = already in the library (queued
+ *  again by a tap hint): the analyzer keeps its stored title and artist. */
 export async function pending(sql: Sql) {
   const rows = await sql`
-    select song_id as id, title, artist from stomper.requests where status = 'queued' order by requested_at`;
+    select r.song_id as id, coalesce(s.title, r.title) as title, coalesce(s.artist, r.artist) as artist,
+           (s.id is not null) as analysed
+    from stomper.requests r left join stomper.songs s on s.id = r.song_id
+    where r.status = 'queued' order by r.requested_at`;
   return { queue: rows };
 }
 
@@ -81,4 +85,58 @@ export async function markFailed(sql: Sql, b: Record<string, unknown>) {
     update stomper.requests set status = 'failed', error = ${str(b.error, 500)}, attempts = attempts + 1
     where song_id = ${songId(b.id)}`;
   return { ok: true };
+}
+
+// ---------------------------------------------------------------- tap hints (stomper.hints)
+const SIGS = new Set(["2/4", "3/4", "4/4", "6/8", "9/8", "12/8"]);
+
+function times(v: unknown, max: number, limit: number): number[] {
+  if (v == null) return [];
+  if (!Array.isArray(v) || v.length > max) throw new ApiError("Bad hint");
+  return v.map((t) => {
+    const n = Number(t);
+    if (!Number.isFinite(n) || n < 0 || n > limit) throw new ApiError("Bad hint");
+    return Math.round(n * 1000) / 1000;
+  });
+}
+
+/** Connected users: a tap hint for an analysed song ({ taps, ones, sigs } in the video's seconds).
+ *  Saved, and the song is queued for re-analysis with its stored title and artist. */
+export async function sendHint(sql: Sql, b: Record<string, unknown>) {
+  const me = await requireSession(sql, b.token);
+  const id = songId(b.id);
+  const [song] = await sql`select title, artist, duration from stomper.songs where id = ${id}`;
+  if (!song) throw new ApiError("Song not analysed yet", 404);
+  const h = (b.hint ?? {}) as Record<string, unknown>;
+  const limit = (Number(song.duration) || 3600) + 5;
+  const taps = times(h.taps, 4000, limit), ones = times(h.ones, 1000, limit);
+  if (!Array.isArray(h.sigs ?? []) || ((h.sigs as unknown[]) ?? []).length > 50) throw new ApiError("Bad hint");
+  const sigs = ((h.sigs as unknown[]) ?? []).map((s) => {
+    if (!Array.isArray(s) || !SIGS.has(String(s[1]))) throw new ApiError("Bad hint");
+    return [times([s[0]], 1, limit)[0], String(s[1])];
+  });
+  if (taps.length < 6 && !sigs.length) throw new ApiError("Tap along for a few bars, or choose a time signature");
+  await sql.begin(async (tx: Sql) => {
+    await tx`insert into stomper.hints (song_id, account_id, hint)
+             values (${id}, ${me.accountId}::uuid, ${tx.json({ taps, ones, sigs })})`;
+    await tx`
+      insert into stomper.requests (song_id, title, artist, requested_by)
+      values (${id}, ${song.title}, ${song.artist}, ${me.accountId}::uuid)
+      on conflict (song_id) do update set status = 'queued', error = null, requested_at = now()`;
+  });
+  return { status: "queued" };
+}
+
+/** Analyzer (write key): the latest hint for one song, or for every song with one (id omitted). */
+export async function hints(sql: Sql, b: Record<string, unknown>) {
+  if (b.id != null) {
+    const [r] = await sql`
+      select hint from stomper.hints where song_id = ${songId(b.id)} order by created_at desc limit 1`;
+    return { hint: r ? r.hint : null };
+  }
+  const rows = await sql`
+    select distinct on (h.song_id) h.song_id as id, h.hint, h.created_at, a.handle
+    from stomper.hints h left join stomper.accounts a on a.id = h.account_id
+    order by h.song_id, h.created_at desc`;
+  return { hints: rows };
 }

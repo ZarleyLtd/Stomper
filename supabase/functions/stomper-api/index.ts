@@ -11,10 +11,13 @@
  *   POST { action: "invite", key, isAdmin?, label? }   -> { code }  (bootstraps the first admin)
  *   POST { action: "queue",  key }                     -> { queue: [{ id, title, artist }] }  (songs waiting)
  *   POST { action: "queueFailed", key, id, error }
+ *   POST { action: "hints",  key, id? }                -> { hint } for one song, or { hints: [...] } (latest per song)
  *
  * Search (see search.ts, anyone): searchSongs { q } -> { results: [{ id, title, channel, duration, thumb, status }] }
  * Analyzer queue (see queue.ts): requestSong { token, id, title?, artist? } -> { status } (any signed-in account);
  *   admins: listQueue, removeRequest { id }, retryRequest { id }
+ * Tap hints (see queue.ts): sendHint { token, id, hint: { taps, ones, sigs } } -> { status } (any signed-in
+ *   account; the song must be analysed; it is queued again for re-analysis with the hint)
  *
  * User accounts (Connect-style, see accounts.ts). The browser POSTs a JSON string as text/plain:
  *   register { inviteCode, handle, password }  -> { sessionToken, account }
@@ -154,6 +157,7 @@ Deno.serve(async (req) => {
         case "listQueue": return json(await queue.listQueue(sql, b));
         case "removeRequest": return json(await queue.removeRequest(sql, b));
         case "retryRequest": return json(await queue.retryRequest(sql, b));
+        case "sendHint": return json(await queue.sendHint(sql, b));
       }
       requireKey(b.key);
       if (b.action === "invite") return json(await accounts.createInvite(sql, { ...b, purpose: "register" }, null));
@@ -162,6 +166,7 @@ Deno.serve(async (req) => {
       if (b.action === "delete") return json(await remove(requireId(b.id)));
       if (b.action === "queue") return json(await queue.pending(sql));
       if (b.action === "queueFailed") return json(await queue.markFailed(sql, b));
+      if (b.action === "hints") return json(await queue.hints(sql, b));
       return json({ error: "Unknown action" }, 400);
     }
     return json({ error: "Method not allowed" }, 405);

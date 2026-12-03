@@ -224,6 +224,13 @@
           <button id="bestBtn" class="pill best-btn" data-help="player.bestCapo" type="button" aria-label="Suggested capo" title="Suggested capo">0</button>
         </div>
         <div class="ctl ctl-end">
+          <button id="tapBtn" class="pill toggle icon-btn" data-help="player.tap" type="button" aria-pressed="false"
+            aria-label="Fix the beat: tap along to help the analyser" title="Fix the beat">
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor"
+              stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 3h6l4 18H5z"/><path d="M7 16h10"/><path d="M12 13l6-8"/>
+            </svg>
+          </button>
           <button id="loopBtn" class="pill toggle icon-btn" data-help="player.loop" type="button" aria-pressed="false"
             aria-label="Loop: tap two beats to repeat between them" title="Loop">
             <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor"
@@ -247,6 +254,25 @@
               <path d="M12 2.8l2.8 5.7 6.3.9-4.6 4.4 1.1 6.2L12 17l-5.6 3 1.1-6.2-4.6-4.4 6.3-.9z"/>
             </svg>
           </button>
+        </div>
+      </div>
+      <div id="tapPanel" class="tap-panel" data-help="player.tapPanel" hidden>
+        <p class="tap-howto">Play the song and tap <b>Beat</b> on every beat you count (in 6/8 that's two a bar),
+          or <b>1</b> instead on the first beat of each bar. Pick the time signature, and pick again where it changes.</p>
+        <div class="tap-sigs" role="group" aria-label="Time signature" data-help="player.tapSig">
+          <button type="button" class="pill toggle" data-sig="4/4" aria-pressed="false">4/4</button>
+          <button type="button" class="pill toggle" data-sig="3/4" aria-pressed="false">3/4</button>
+          <button type="button" class="pill toggle" data-sig="6/8" aria-pressed="false">6/8</button>
+          <button type="button" class="pill toggle" data-sig="12/8" aria-pressed="false">12/8</button>
+        </div>
+        <div class="tap-pads">
+          <button type="button" id="tapOne" class="tap-pad one" data-help="player.tapOne" aria-label="Tap on the first beat of each bar">1</button>
+          <button type="button" id="tapBeat" class="tap-pad" data-help="player.tapBeat" aria-label="Tap on every beat">Beat</button>
+        </div>
+        <div class="tap-foot">
+          <span id="tapStatus" class="tap-status" aria-live="polite"></span>
+          <button id="tapClear" class="pill" type="button" data-help="player.tapClear">Clear</button>
+          <button id="tapSend" class="pill accent" type="button" data-help="player.tapSend">Send</button>
         </div>
       </div>
       <div id="meta" class="meta" data-help="player.meta"></div>
@@ -274,6 +300,7 @@
   <script src="assets/js/components/contextual-help.js"></script>
   <script src="assets/js/components/account.js"></script>
   <script src="assets/js/components/jp-logo.js"></script>
+  <script src="assets/js/components/tap-hint.js"></script>
   <script src="assets/js/pages/player.js"></script>
   <script src="main.js"></script>
   <script src="https://www.youtube.com/iframe_api" async></script>

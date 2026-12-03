@@ -73,6 +73,34 @@ window.StomperHelpCatalog = {
       title: 'Suggested capo',
       body: 'The capo fret that gives the easiest chord shapes for this song (0 means no capo). Tap it to use that fret. It is greyed out when you are already there.'
     },
+    'player.tap': {
+      title: 'Fix the beat',
+      body: 'If the tempo, time signature or bar lines look wrong, tap along to help the analyser. Opens a panel where you tap the beat and pick the time signature while the song plays; Send queues the song to be analysed again with your taps. Needs you to be logged in. Tap again to close the panel.'
+    },
+    'player.tapPanel': {
+      title: 'Tap along',
+      body: 'Play the song and tap along for at least 8 bars, then Send. The analyser uses your taps to choose the right speed and where the bars start; it still places the exact beats from the audio, so small timing slips do not matter.'
+    },
+    'player.tapSig': {
+      title: 'Time signature',
+      body: 'Pick the time signature of the part that is playing. If it changes during the song, pick the new one where it changes (a few seconds late is fine). In 6/8 and 12/8 the beat you count is the dotted quarter: two beats a bar in 6/8, four in 12/8.'
+    },
+    'player.tapOne': {
+      title: '1',
+      body: 'Tap this instead of Beat on the first beat of each bar. It counts as a beat too, and tells the analyser where the bars start.'
+    },
+    'player.tapBeat': {
+      title: 'Beat',
+      body: 'Tap on every beat you count, as if tapping your foot. Use 1 instead for the first beat of each bar.'
+    },
+    'player.tapClear': {
+      title: 'Clear',
+      body: 'Forget the taps and time signatures so far and start again.'
+    },
+    'player.tapSend': {
+      title: 'Send',
+      body: 'Sends your taps. The song is queued for the analyser, which runs again with them; reload the song later to see the result. Needs at least 6 taps or a time signature.'
+    },
     'player.loop': {
       title: 'Loop',
       body: 'Repeats a section for practice. Tap Loop, then tap the first and last beats in the grid; playback jumps back to the start each time it reaches the end. Tap Loop again, or a beat outside the loop, to stop.'
@@ -87,7 +115,7 @@ window.StomperHelpCatalog = {
     },
     'player.meta': {
       title: 'Song details',
-      body: 'Artist, title, tempo in beats per minute and time signature, from the analysis. A ? after the tempo or time signature means the analysis was unsure: it may be double or half speed, or 6/8 rather than 4/4. Songs that have not been analysed say so here.'
+      body: 'Artist, title, tempo in beats per minute and time signature, from the analysis. When they change during the song, this shows those of the part playing. A ? after the tempo or time signature means the analysis was unsure: it may be double or half speed, or 6/8 rather than 4/4. Songs that have not been analysed say so here.'
     },
     'player.notAnalysed': {
       title: 'Not analysed yet',
