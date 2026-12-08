@@ -1,0 +1,155 @@
+/*
+ * Feedback report button and dialog (feedback-report.js). Shared CursorSites pattern: canonical copy in
+ * cursor-sites-shared/feedback/, synced by scripts/sync-ui.ps1; don't edit an app's copy.
+ * Themed through the custom properties below; the app's own stylesheet sets them. An app that maps the
+ * dialog onto its own classes (FeedbackReportConfig.ui) uses its own look; otherwise the dialog gets
+ * .feedback-dialog--plain and the default look at the end of this file.
+ * Stacking: above app dialogs (about 1000), below a working indicator (1200) and help (2300+).
+ */
+
+.feedback-fab {
+  --feedback-fab-bg: #333;
+  --feedback-fab-color: #fff;
+  --feedback-fab-border: #fff;
+  position: fixed;
+  left: max(16px, env(safe-area-inset-left, 0px));
+  bottom: calc(7px + env(safe-area-inset-bottom, 0px));
+  z-index: var(--feedback-fab-z, 1100);
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 2px solid var(--feedback-fab-border);
+  border-radius: 50%;
+  background: var(--feedback-fab-bg);
+  color: var(--feedback-fab-color);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+  opacity: 0.82;
+  cursor: pointer;
+}
+.feedback-fab[hidden],
+body.feedback-open .feedback-fab { display: none; }
+.feedback-fab svg { width: 20px; height: 20px; }
+.feedback-fab:hover,
+.feedback-fab:focus-visible { opacity: 1; }
+.feedback-fab:focus-visible { outline: 3px solid var(--feedback-fab-border); outline-offset: 2px; }
+
+.feedback-dialog {
+  --feedback-accent: #1a6;
+  position: fixed;
+  inset: 0;
+  z-index: var(--feedback-dialog-z, 1150);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.feedback-dialog__kind { display: inline-flex; gap: 6px; margin: 0 0 0.9rem; }
+.feedback-dialog__kind label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0.35rem 0.9rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  opacity: 0.75;
+  cursor: pointer;
+}
+.feedback-dialog__kind label:has(input:checked) {
+  opacity: 1;
+  border-color: var(--feedback-accent);
+  box-shadow: inset 0 0 0 1px var(--feedback-accent);
+  font-weight: 700;
+}
+.feedback-dialog__kind input { accent-color: var(--feedback-accent); margin: 0; }
+
+.feedback-dialog__shots { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 0.4rem; }
+.feedback-dialog__attached { display: contents; }
+.feedback-dialog__shot { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 0; }
+.feedback-dialog__thumb { display: block; padding: 0; border: 1px solid rgba(0, 0, 0, 0.2); border-radius: 6px; background: none; overflow: hidden; }
+button.feedback-dialog__thumb { cursor: zoom-in; }
+.feedback-dialog__thumb img,
+img.feedback-dialog__thumb { display: block; width: auto; max-width: 100%; max-height: 140px; }
+.feedback-dialog__thumb.is-large { cursor: zoom-out; }
+.feedback-dialog__thumb.is-large img { max-height: 70vh; }
+.feedback-dialog__noshot { margin: 0 0 0.4rem; }
+
+.feedback-dialog__tick { display: flex; align-items: center; gap: 0.5em; margin: 0.35rem 0; cursor: pointer; }
+.feedback-dialog__tick input { width: 1.1rem; height: 1.1rem; margin: 0; accent-color: var(--feedback-accent); }
+
+.feedback-dialog__details { margin: 0.6rem 0 0.4rem; font-size: 0.88rem; }
+.feedback-dialog__details summary { cursor: pointer; }
+.feedback-dialog__facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  margin: 6px 0 0;
+  font-size: 0.82rem;
+  opacity: 0.85;
+}
+.feedback-dialog__facts dt { font-weight: 700; }
+.feedback-dialog__facts dd { margin: 0; overflow-wrap: anywhere; }
+
+/* ---------- default look (no ui map in FeedbackReportConfig) ---------- */
+
+.feedback-dialog--plain {
+  --feedback-card-bg: #fff;
+  --feedback-text: #222;
+  --feedback-muted: #666;
+  --feedback-line: #d8d8d8;
+  --feedback-radius: 10px;
+  color: var(--feedback-text);
+  font: inherit;
+}
+.feedback-dialog--plain .feedback-dialog__card {
+  width: min(34rem, 100%);
+  max-height: 100%;
+  overflow: auto;
+  padding: 18px 20px 16px;
+  border-radius: var(--feedback-radius);
+  background: var(--feedback-card-bg);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+}
+.feedback-dialog--plain .feedback-dialog__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin-bottom: 12px; }
+.feedback-dialog--plain .feedback-dialog__title { margin: 0; font-size: 1.3rem; }
+.feedback-dialog--plain .feedback-dialog__aside { font-size: 0.88rem; }
+.feedback-dialog--plain .feedback-dialog__aside a { color: var(--feedback-accent); }
+.feedback-dialog--plain .feedback-dialog__hint { margin: 0 0 0.6rem; font-size: 0.85rem; color: var(--feedback-muted); }
+.feedback-dialog--plain .feedback-dialog__field { display: block; margin: 0 0 0.9rem; }
+.feedback-dialog--plain .feedback-dialog__label { display: block; margin-bottom: 0.25rem; font-weight: 600; font-size: 0.9rem; }
+.feedback-dialog--plain .feedback-dialog__input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--feedback-line);
+  border-radius: 6px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+.feedback-dialog--plain .feedback-dialog__input:focus { outline: 2px solid var(--feedback-accent); outline-offset: 1px; }
+.feedback-dialog--plain .feedback-dialog__error { margin: 0 0 10px; padding: 8px 10px; border-radius: 6px; background: #fdecea; color: #a1261b; font-size: 0.9rem; }
+.feedback-dialog--plain .feedback-dialog__actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.feedback-dialog--plain .feedback-dialog__btn {
+  min-height: 2.5rem;
+  padding: 0.45rem 1rem;
+  border: 1px solid var(--feedback-line);
+  border-radius: 6px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.feedback-dialog--plain .feedback-dialog__btn:disabled { opacity: 0.55; cursor: default; }
+.feedback-dialog--plain .feedback-dialog__btn--primary { border-color: var(--feedback-accent); background: var(--feedback-accent); color: #fff; }
+.feedback-dialog--plain .feedback-dialog__btn--quiet { border-color: transparent; background: transparent; color: var(--feedback-accent); }
+.feedback-dialog--plain .feedback-dialog__btn--small { min-height: 2rem; padding: 0.25rem 0.7rem; font-size: 0.85rem; }
+
+@media print {
+  .feedback-fab, .feedback-dialog { display: none !important; }
+}

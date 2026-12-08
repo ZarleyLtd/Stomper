@@ -18,6 +18,8 @@ A bare-bones Chordify-style demo: a YouTube player, chords on a beat grid, synce
 - **Fix the beat (tap hint):** the metronome button (left of Loop) opens a panel where a connected user taps along (**Beat** on each counted beat, **1** on each bar's first beat) and picks the time signature, changing it where the song changes. **Send** stores the taps in `stomper.hints` and queues the song again. A song's hints are combined (newer taps win where they overlap; **Clear** starts over). Every later analysis of the song uses them to choose the beat speed, the time signature of each section and where the bars start. See [docs/ADDING_SONGS.md](docs/ADDING_SONGS.md).
 - **Android Share menu:** the installed app is a share target (`share_target` in `manifest.json`). Sharing a song from the YouTube or YouTube Music app to Stomper opens it like a pasted link. After this was added, reinstall the app once so Android picks it up. The queue is the `stomper.requests` table, and every run of `analyze.bat` works through it. Admins see it in the account modal.
 
+- **Feedback reports:** admins have a report button (bottom left) that sends a bug or idea with a screenshot and what was on screen. Reports, with their status and replies, are under Account → Reports. Details: [CLAUDE.md](CLAUDE.md).
+
 ## Use it
 
 - **Live site:** https://zarleyltd.github.io/Stomper/ (GitHub Pages from `main`).

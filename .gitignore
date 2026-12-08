@@ -11,3 +11,6 @@ analyzer/batch/
 # Raw model output per song and the last evaluate.py scores (local only)
 analyzer/cache/
 analyzer/eval/last-run.json
+
+# Feedback report pictures downloaded for review (feedback-review skill)
+.feedback/

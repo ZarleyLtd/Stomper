@@ -1,4 +1,4 @@
-var CACHE = 'stomper-shell-v14';
+var CACHE = 'stomper-shell-v15';
 var API_ORIGIN = 'https://yzyipxvlsoxfphwobfkb.supabase.co';
 var SHELL = [
   './',
@@ -13,7 +13,9 @@ var SHELL = [
   './assets/css/brief-message.css',
   './assets/css/contextual-help.css',
   './assets/css/jp-logo.css',
+  './assets/css/feedback-report.css',
   './assets/js/config/api.js',
+  './assets/js/config/feedback-config.js',
   './assets/js/utils/brief-message.js',
   './assets/js/utils/help-catalog.js',
   './assets/js/components/contextual-help.js',
@@ -24,6 +26,9 @@ var SHELL = [
   './assets/js/components/account.js',
   './assets/js/components/jp-logo.js',
   './assets/js/components/tap-hint.js',
+  './assets/js/components/reports.js',
+  './assets/js/components/feedback-report.js',
+  './assets/js/vendor/modern-screenshot.js',
   './assets/js/pages/player.js',
   './main.js'
 ];

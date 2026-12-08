@@ -30,11 +30,21 @@
  *   listAccounts, setAccountType { accountId, isAdmin },
  *   listInvites, issueInvite { purpose: register|reset, isAdmin?, label?, accountId? }, revokeInvite { inviteId }
  *
- * Secrets: SUPABASE_DB_URL (provided by Supabase), STOMPER_WRITE_KEY, YOUTUBE_API_KEY (YouTube Data API v3).
+ * Feedback reports (see feedback.ts; spec cursor-sites-shared/feedback/FEEDBACK_REPORT.md), all with { token }:
+ *   submitFeedback { kind, description, page, url, appVersion, context, pageText, images[]: { base64, mimeType } }
+ *     -> { id } (admins for now: mayReport)
+ *   listFeedback { status?, before?, limit?, mine? } -> { reports, counts, nextBefore, canReport, canReview }
+ *     (own reports; admins see all)
+ *   getFeedback { id } -> { report } with context, pageText and images[]: { url } (the reporter or an admin)
+ *   setFeedbackStatus { id, status, reviewNote?, planRef?, duplicateOf? } (admins)
+ *   deleteFeedback { id } (admins; the reporter while the report is new)
+ *
+ * Secrets: SUPABASE_DB_URL, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (provided by Supabase), STOMPER_WRITE_KEY, YOUTUBE_API_KEY (YouTube Data API v3).
  * Deploy:  supabase functions deploy stomper-api --no-verify-jwt
  */
 import postgres from "https://deno.land/x/postgresjs@v3.4.4/mod.js";
 import * as accounts from "./accounts.ts";
+import * as feedback from "./feedback.ts";
 import * as queue from "./queue.ts";
 import { searchSongs } from "./search.ts";
 
@@ -159,6 +169,11 @@ Deno.serve(async (req) => {
         case "removeRequest": return json(await queue.removeRequest(sql, b));
         case "retryRequest": return json(await queue.retryRequest(sql, b));
         case "sendHint": return json(await queue.sendHint(sql, b));
+        case "submitFeedback": return json(await feedback.submitFeedback(sql, b));
+        case "listFeedback": return json(await feedback.listFeedback(sql, b));
+        case "getFeedback": return json(await feedback.getFeedback(sql, b));
+        case "setFeedbackStatus": return json(await feedback.setFeedbackStatus(sql, b));
+        case "deleteFeedback": return json(await feedback.deleteFeedback(sql, b));
       }
       requireKey(b.key);
       if (b.action === "invite") return json(await accounts.createInvite(sql, { ...b, purpose: "register" }, null));

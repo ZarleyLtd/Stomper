@@ -163,6 +163,7 @@
         <div class="acct-actions">
           <button id="switchBtn" class="pill" data-help="account.switch" type="button">Switch account</button>
           <button id="signOutBtn" class="pill" data-help="account.signOut" type="button">Sign out</button>
+          <button id="reportsBtn" class="pill" data-help="account.reports" type="button" hidden>Reports</button>
         </div>
 
         <div id="adminPanel" hidden>
@@ -193,6 +194,30 @@
           <ul id="userList" class="acct-list" data-help="admin.users"></ul>
         </div>
       </div>
+    </dialog>
+
+    <!-- Feedback reports (bugs and ideas sent with the report button): list and one report -->
+    <dialog id="reportsDlg" class="dlg" aria-labelledby="reportsHead">
+      <div class="dlg-head">
+        <h2 id="reportsHead">Reports</h2>
+        <button class="pill help-btn" type="button" data-help-toggle aria-pressed="false" aria-label="Help: tap, then tap a control" title="Help">?</button>
+        <button class="pill dlg-close" type="button" data-close data-help="chrome.close" aria-label="Close">✕</button>
+      </div>
+      <div class="dlg-body">
+        <div id="reportsFilter" class="reports-filter" role="group" aria-label="Show reports" data-help="reports.filter"></div>
+        <label id="reportsMineRow" class="reports-mine" data-help="reports.mine" hidden><input id="reportsMine" type="checkbox"> Only mine</label>
+        <ul id="reportsList" class="acct-list" data-help="reports.list"></ul>
+        <button id="reportsMore" class="pill" type="button" data-help="reports.more" hidden>Show older</button>
+      </div>
+    </dialog>
+
+    <dialog id="reportDlg" class="dlg" aria-labelledby="reportHead">
+      <div class="dlg-head">
+        <h2 id="reportHead">Report</h2>
+        <button class="pill help-btn" type="button" data-help-toggle aria-pressed="false" aria-label="Help: tap, then tap a control" title="Help">?</button>
+        <button class="pill dlg-close" type="button" data-close data-help="chrome.close" aria-label="Close">✕</button>
+      </div>
+      <div id="reportBody" class="dlg-body report-body"></div>
     </dialog>
 
     <div class="stage">
@@ -294,6 +319,7 @@
   </div>
 
   <script src="assets/js/config/api.js"></script>
+  <script src="assets/js/config/feedback-config.js"></script>
   <script src="assets/js/utils/brief-message.js"></script>
   <script src="assets/js/utils/help-catalog.js"></script>
   <script src="assets/js/utils/music.js"></script>
@@ -304,6 +330,8 @@
   <script src="assets/js/components/account.js"></script>
   <script src="assets/js/components/jp-logo.js"></script>
   <script src="assets/js/components/tap-hint.js"></script>
+  <script src="assets/js/components/reports.js"></script>
+  <script src="assets/js/components/feedback-report.js"></script>
   <script src="assets/js/pages/player.js"></script>
   <script src="main.js"></script>
   <script src="https://www.youtube.com/iframe_api" async></script>

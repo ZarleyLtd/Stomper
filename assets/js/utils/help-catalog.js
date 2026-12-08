@@ -298,6 +298,108 @@ window.StomperHelpCatalog = {
     'admin.resetCode': {
       title: 'Reset code',
       body: 'Issues a one-time code that lets that person set a new password on the Reset password screen. Give it to them privately.'
+    },
+
+    // ------------------------------------------------------------ feedback reports (report button and Reports)
+    'chrome.feedback': {
+      title: 'Report a bug or idea',
+      body: 'Sends a report about what is on screen: it takes a screenshot and notes the song, the open window and what is filled in (never passwords), then lets you describe the bug or idea before sending.'
+    },
+    'feedback.kind': {
+      title: 'Bug or idea',
+      body: 'Bug: something went wrong or looks wrong. Idea: something you would like Stomper to do.'
+    },
+    'feedback.description': {
+      title: 'Description',
+      body: 'Say what you did, what happened and what you expected. For an idea, say what you would like and why.'
+    },
+    'feedback.screenshot': {
+      title: 'Screenshot',
+      body: 'A picture of the screen at the moment you tapped the report button. Tap it to see it larger, or untick it to leave it out.'
+    },
+    'feedback.attach': {
+      title: 'Attach a picture',
+      body: 'Adds a picture from your device, such as a screenshot you took earlier. Up to three pictures in all, each shrunk before sending.'
+    },
+    'feedback.includeText': {
+      title: 'Text on the page',
+      body: 'Sends the words on screen with the report, which helps find the problem. Untick it to leave them out.'
+    },
+    'feedback.includeFields': {
+      title: 'What’s filled in',
+      body: 'Sends what is typed or chosen in the boxes on screen (never passwords). Untick it to leave it out.'
+    },
+    'feedback.details': {
+      title: 'Details sent with it',
+      body: 'The address, open window, app version and device sent with every report.'
+    },
+    'feedback.send': {
+      title: 'Send report',
+      body: 'Sends the report. You can follow it under Reports in your account.'
+    },
+    'feedback.yourReports': {
+      title: 'Your reports',
+      body: 'Opens Reports, where you can see what you have sent and any reply.'
+    },
+    'account.reports': {
+      title: 'Reports',
+      body: 'Opens the bug and idea reports sent with the report button, with their status and replies.'
+    },
+    'reports.filter': {
+      title: 'Show reports',
+      body: 'Shows only the reports with that status. The numbers count each status.'
+    },
+    'reports.mine': {
+      title: 'Only mine',
+      body: 'Shows only the reports you sent yourself.'
+    },
+    'reports.list': {
+      title: 'Reports',
+      body: 'Newest first. Tap a report to see what was sent and any reply.'
+    },
+    'reports.more': {
+      title: 'Show older',
+      body: 'Loads the next, older reports.'
+    },
+    'reports.status': {
+      title: 'Kind and status',
+      body: 'New: not looked at yet. Planned: in the plan of work. Done: fixed or built. Declined: not going ahead. Duplicate: the same as another report.'
+    },
+    'reports.images': {
+      title: 'Pictures',
+      body: 'The screenshot and pictures sent with the report. Tap one to open it full size.'
+    },
+    'reports.openPage': {
+      title: 'Open this page',
+      body: 'Goes to where the report was made, with the same song loaded.'
+    },
+    'reports.captured': {
+      title: 'What was captured',
+      body: 'Everything sent with the report: what was filled in, the device and window details, and the text on the page.'
+    },
+    'reports.setStatus': {
+      title: 'Status',
+      body: 'Where the report stands. The reporter sees it in their list.'
+    },
+    'reports.duplicateOf': {
+      title: 'Duplicate of',
+      body: 'The id of the report this one repeats. Needed when the status is Duplicate.'
+    },
+    'reports.reply': {
+      title: 'Reply to the reporter',
+      body: 'A plain-language note the reporter sees with their report.'
+    },
+    'reports.plan': {
+      title: 'Plan item or fix',
+      body: 'Where the work is planned or which change fixed it. Filled in when the reports are reviewed.'
+    },
+    'reports.save': {
+      title: 'Save review',
+      body: 'Saves the status and the reply.'
+    },
+    'reports.delete': {
+      title: 'Delete report',
+      body: 'Deletes the report and its pictures. Tap twice to confirm. Reporters can delete their own reports only while they are new.'
     }
   }
 };

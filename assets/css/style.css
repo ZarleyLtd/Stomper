@@ -1,6 +1,7 @@
 @import url('brief-message.css');
 @import url('contextual-help.css');
 @import url('jp-logo.css');
+@import url('feedback-report.css');
 
 :root {
   --bg: #14161a;
@@ -222,3 +223,63 @@ button { font: inherit; color: inherit; }
 .acct-row .muted { color: var(--muted); font-weight: 400; }
 .acct-row .type-select { padding: 5px 6px; }
 .acct-row .pill { flex: none; padding: 5px 10px; font-size: 13px; }
+
+/* feedback reports: the shared report button and dialog (feedback-report.css), mapped onto Stomper's look */
+.feedback-fab { --feedback-fab-bg: var(--cell); --feedback-fab-color: var(--accent); --feedback-fab-border: var(--accent); }
+.feedback-dialog { --feedback-accent: var(--accent); color: var(--text); }
+.feedback-card { display: flex; flex-direction: column; width: min(560px, 100%); max-height: 100%; overflow: hidden;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }
+.feedback-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.feedback-title { flex: 1; margin: 0; font-size: 17px; }
+.feedback-aside { flex: none; }
+.feedback-aside a { color: var(--accent); font-size: 14px; }
+.feedback-body { flex: 1; min-height: 0; }
+.feedback-body p { margin: 0; }
+.feedback-field { display: flex; flex-direction: column; gap: 4px; }
+.feedback-label { font-size: 13px; color: var(--muted); }
+.feedback-body textarea.dlg-input { resize: vertical; font-size: 15px; }
+.feedback-body .dlg-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.feedback-error { margin: 0 12px 8px; }
+.feedback-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); }
+.feedback-actions .pill { padding: 8px 14px; }
+.pill-quiet { background: none; border-color: transparent; color: var(--accent); }
+.pill-small { padding: 4px 10px; font-size: 13px; }
+.feedback-dialog .feedback-dialog__thumb { border-color: var(--line); }
+
+/* Reports dialog (reports.js) */
+.reports-filter { display: flex; flex-wrap: wrap; gap: 6px; }
+.reports-filter .pill { padding: 5px 10px; font-size: 13px; }
+.reports-mine { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); }
+.report-row { width: 100%; border: 0; text-align: left; cursor: pointer; }
+.report-row:hover, .report-row:focus-visible { box-shadow: inset 3px 0 0 var(--accent); }
+.report-title { display: block; margin: 3px 0 1px; font-weight: 600; overflow-wrap: anywhere; }
+.report-note { font-style: italic; }
+.report-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+.report-tags .muted { color: var(--muted); }
+.report-tag { padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); font-size: 11px; font-weight: 700;
+  letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.report-tag.kind-bug { border-color: #ff8a8a; color: #ff8a8a; }
+.report-tag.kind-idea { border-color: var(--accent); color: var(--accent); }
+.report-tag.status-new { background: var(--cell); color: var(--text); }
+.report-tag.status-planned { border-color: var(--accent); color: var(--accent); }
+.report-tag.status-done { background: #2e9d4f; border-color: #2e9d4f; color: #fff; }
+.report-body p { margin: 0; }
+.report-desc { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; }
+.report-reply, .report-plan { font-size: 14px; overflow-wrap: anywhere; }
+.report-plan .muted, .report-open .muted { color: var(--muted); }
+.report-open { font-size: 14px; }
+.report-open a { color: var(--accent); }
+.report-images { display: flex; flex-wrap: wrap; gap: 8px; }
+.report-images img { display: block; max-height: 180px; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; }
+.report-review label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.report-review label[hidden] { display: none; }
+.report-review .dlg-input { color: var(--text); font-size: 15px; }
+.report-review { gap: 10px; }
+.report-more summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+.report-fields { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 13px; }
+.report-fields th, .report-fields td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: left;
+  vertical-align: top; overflow-wrap: anywhere; }
+.report-fields small { display: block; font-weight: 400; color: var(--muted); }
+.report-pre { max-height: 16rem; overflow: auto; margin: 8px 0 0; padding: 8px 10px; background: var(--bg); border-radius: 6px;
+  font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
