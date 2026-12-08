@@ -34,6 +34,26 @@ body.feedback-open .feedback-fab { display: none; }
 .feedback-fab:hover,
 .feedback-fab:focus-visible { opacity: 1; }
 .feedback-fab:focus-visible { outline: 3px solid var(--feedback-fab-border); outline-offset: 2px; }
+/* Tapped: pressed in while the finger is down, then a spinning ring until the report opens. */
+.feedback-fab { transition: transform 0.08s ease-out; }
+.feedback-fab:active { transform: scale(0.88); opacity: 1; }
+.feedback-fab.is-busy { opacity: 1; cursor: progress; }
+.feedback-fab.is-busy svg { display: none; }
+.feedback-fab.is-busy::after {
+  content: '';
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  border: 2.5px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: feedback-fab-spin 0.8s linear infinite;
+}
+@keyframes feedback-fab-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .feedback-fab:active { transform: none; }
+  .feedback-fab.is-busy::after { animation: none; }
+}
 
 .feedback-dialog {
   --feedback-accent: #1a6;

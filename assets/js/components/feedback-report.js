@@ -736,15 +736,34 @@ var FeedbackReport = (function () {
       brief('Couldn\'t read the page: ' + e.message, fab);
       return;
     }
-    var work = captureScreen().then(function (shot) { return { shot: shot }; }, function (err) {
-      if (window.console) console.warn('Feedback screenshot failed', err);
-      return { shot: '', error: err };
+    // Show at once that the tap worked (a spinning ring), and let that be painted before the capture
+    // keeps the browser busy. The button is left out of the screenshot.
+    setBusyLook(true);
+    afterPaint(function () {
+      var work = captureScreen().then(function (shot) { return { shot: shot }; }, function (err) {
+        if (window.console) console.warn('Feedback screenshot failed', err);
+        return { shot: '', error: err };
+      });
+      if (window.WorkingIndicator) work = WorkingIndicator.withWorking(work, 'Capturing the screen…');
+      work.then(function (r) {
+        busy = false;
+        setBusyLook(false);
+        openReport(ctx, r.shot, r.error);
+      });
     });
-    if (window.WorkingIndicator) work = WorkingIndicator.withWorking(work, 'Capturing the screen…');
-    work.then(function (r) {
-      busy = false;
-      openReport(ctx, r.shot, r.error);
-    });
+  }
+
+  function setBusyLook(on) {
+    if (!fab) return;
+    fab.classList.toggle('is-busy', on);
+    if (on) fab.setAttribute('aria-busy', 'true');
+    else fab.removeAttribute('aria-busy');
+  }
+
+  /** Run fn once the current changes have been painted. */
+  function afterPaint(fn) {
+    if (window.requestAnimationFrame) requestAnimationFrame(function () { setTimeout(fn, 0); });
+    else setTimeout(fn, 0);
   }
 
   function refresh() {
