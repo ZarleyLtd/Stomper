@@ -22,6 +22,7 @@ Shared CursorSites pattern (spec `cursor-sites-shared/feedback/FEEDBACK_REPORT.m
 ## Conventions
 
 - Dialogs are native `<dialog>`s opened with `showModal()`. They sit in the top layer, so anything appended to `<body>` (brief messages, help, the report button) must mount inside the topmost open one.
+- Brief message, working indicator, JP logo and the feedback report files are synced from `cursor-sites-shared` by `scripts/sync-ui.ps1` there: never edit the copies here.
 - New user-facing controls get a `data-help` key and an entry in `assets/js/utils/help-catalog.js`.
 - In `sw.js`, update the shell list and bump the cache name (`stomper-shell-vN`) when shell assets change.
 - Schema changes: the `shared-supabase` skill (never `supabase db push`).

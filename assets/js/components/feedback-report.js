@@ -274,15 +274,59 @@ var FeedbackReport = (function () {
   }
 
   function keepNode(node) {
+    // The contents of an off-screen item (markLayout) are left out; the item stays, at its size.
+    var parent = node.parentElement;
+    if (parent && parent.hasAttribute('data-fb-off')) return false;
     if (node.nodeType !== 1 || !node.classList) return true;
     for (var i = 0; i < SKIP_CLASSES.length; i++) if (node.classList.contains(SKIP_CLASSES[i])) return false;
     return true;
   }
 
+  /** No margin inside el reaches through its top or bottom edge (which a fixed size would lose). */
+  function marginsStayInside(el) {
+    var edges = [['firstElementChild', 'Top'], ['lastElementChild', 'Bottom']];
+    for (var e = 0; e < edges.length; e++) {
+      var node = el;
+      var cs = getComputedStyle(node);
+      while (cs.display !== 'flow-root' && cs.overflow === 'visible' &&
+             !parseFloat(cs['padding' + edges[e][1]]) && !parseFloat(cs['border' + edges[e][1] + 'Width'])) {
+        node = node[edges[e][0]];
+        if (!node) break;
+        cs = getComputedStyle(node);
+        if (cs.position === 'absolute' || cs.position === 'fixed' || cs.display === 'none') break;
+        if (parseFloat(cs['margin' + edges[e][1]])) return false;
+        if (/flex|grid|table|inline/.test(cs.display)) break;   // its children's margins stay inside it
+      }
+    }
+    return true;
+  }
+
+  /**
+   * May el, if it is off screen, be copied as an empty box of its size? Items of flex and grid
+   * containers always: their children's margins never collapse through them. Blocks in a block
+   * container when no inner margin reaches through their edges.
+   */
+  function mayEmpty(el, parent) {
+    var pd = getComputedStyle(parent).display;
+    if (/flex|grid/.test(pd)) return true;
+    if (!/^(block|list-item|flow-root)$/.test(pd)) return false;
+    var cs = getComputedStyle(el);
+    if (!/^(block|list-item|flow-root|flex|grid)$/.test(cs.display) || cs.position !== 'static' || cs.float !== 'none') return false;
+    if (/^(flow-root|flex|grid)$/.test(cs.display)) return true;
+    return marginsStayInside(el);
+  }
+
   /**
    * Mark what the copy would get wrong: sticky elements that are stuck (with the offset that puts
-   * them where they are on screen), boxes scrolled inside the page (with their scroll offsets) and
-   * open modal <dialog>s (with their place on screen: the copy is not in the top layer).
+   * them where they are on screen), boxes scrolled inside the page (with their scroll offsets),
+   * open modal <dialog>s (with their place on screen: the copy is not in the top layer) and items of
+   * flex and grid containers (and, where it is safe, blocks) that are wholly off screen (with their size).
+   *
+   * Off-screen items: the copy keeps each one as an empty box of the same size, so what is on screen
+   * stays exactly where it is, but their contents are not copied. Copying is the slow part and grows
+   * with the whole page, not the visible part: a long chord strip and beat grid (Stomper) took 5 s
+   * to copy in full and under 1 s like this. Only items whose layout a fixed size reproduces are
+   * emptied: see mayEmpty().
    */
   function markLayout() {
     var marked = [];
@@ -295,9 +339,26 @@ var FeedbackReport = (function () {
       dialogs[d].setAttribute('data-fb-modal', [r.left, r.top, r.width, r.height].map(Math.round).join(' '));
       marked.push(dialogs[d]);
     }
+    var vw = window.innerWidth;
+    var vh = window.innerHeight;
+    var lastOff = null;
     var all = document.body.getElementsByTagName('*');
     for (var i = 0; i < all.length; i++) {
       var el = all[i];
+      if (lastOff && lastOff.contains(el)) continue;   // inside an emptied item: not copied
+      var parent = el.parentElement;
+      if (parent && parent !== document.body && el.firstChild && mayEmpty(el, parent)) {
+        var box = el.getBoundingClientRect();
+        if (box.width && box.height && (box.bottom < 0 || box.top > vh || box.right < 0 || box.left > vw)) {
+          // The layout size (the box on screen is after transforms such as scale), as the element's
+          // own box-sizing measures it.
+          var cs = getComputedStyle(el);
+          el.setAttribute('data-fb-off', cs.width + ' ' + cs.height);
+          marked.push(el);
+          lastOff = el;
+          continue;
+        }
+      }
       if (el.scrollLeft || el.scrollTop) {
         el.setAttribute('data-fb-scroll', el.scrollLeft + ' ' + el.scrollTop);
         marked.push(el);
@@ -322,6 +383,7 @@ var FeedbackReport = (function () {
       el.removeAttribute('data-fb-stick');
       el.removeAttribute('data-fb-scroll');
       el.removeAttribute('data-fb-modal');
+      el.removeAttribute('data-fb-off');
     });
   }
 
@@ -353,6 +415,19 @@ var FeedbackReport = (function () {
       set('box-sizing', 'border-box');
       set('z-index', '2147483000');
       set('box-shadow', '0 0 0 200vmax rgba(0, 0, 0, 0.55)');
+    });
+    // Off-screen items, copied empty: keep them at their size.
+    root.querySelectorAll('[data-fb-off]').forEach(function (n) {
+      var wh = n.getAttribute('data-fb-off').split(' ');
+      n.removeAttribute('data-fb-off');
+      var set = function (k, v) { n.style.setProperty(k, v, 'important'); };
+      set('width', wh[0]);
+      set('min-width', wh[0]);
+      set('max-width', wh[0]);
+      set('height', wh[1]);
+      set('min-height', wh[1]);
+      set('max-height', wh[1]);
+      set('flex', 'none');
     });
     root.querySelectorAll('[data-fb-stick]').forEach(function (n) {
       n.style.setProperty('position', 'relative', 'important');

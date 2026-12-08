@@ -2,6 +2,7 @@
 @import url('contextual-help.css');
 @import url('jp-logo.css');
 @import url('feedback-report.css');
+@import url('working-indicator.css');
 
 :root {
   --bg: #14161a;
