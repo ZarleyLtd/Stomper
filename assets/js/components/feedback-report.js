@@ -79,7 +79,18 @@ var FeedbackReport = (function () {
   var MAX_FIELDS = 150;
   var MAX_DESCRIPTION = 5000;
   var CAPTURE_TIMEOUT_MS = 8000;
+  /** How long to wait for pictures on screen that are still loading, before copying. */
+  var VISIBLE_IMAGES_MS = 3000;
+  /**
+   * The screenshot library's own media timeout. It waits for every <img> in the page to load, not
+   * only those it draws (BGS's leaderboard has over 100 photos in collapsed rows that are still
+   * downloading, or never start if lazy), and uses the same timeout to fetch the ones it embeds.
+   * Pictures on screen are waited for first (visibleImagesLoaded), and off-screen ones are blanked
+   * in the copy, so a short timeout here only cuts that useless wait.
+   */
+  var LIB_MEDIA_TIMEOUT_MS = 1500;
   var SKIP_CLASSES = ['feedback-fab', 'feedback-dialog', 'working-indicator', 'brief-message'];
+  var BLANK_GIF = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
   var fab = null;
   var overlay = null;
@@ -278,6 +289,7 @@ var FeedbackReport = (function () {
     var parent = node.parentElement;
     if (parent && parent.hasAttribute('data-fb-off')) return false;
     if (node.nodeType !== 1 || !node.classList) return true;
+    if (node.hasAttribute('data-fb-none')) return false;   // display: none draws nothing
     for (var i = 0; i < SKIP_CLASSES.length; i++) if (node.classList.contains(SKIP_CLASSES[i])) return false;
     return true;
   }
@@ -317,6 +329,19 @@ var FeedbackReport = (function () {
   }
 
   /**
+   * Does el's content draw outside its own box? Then el being off screen says nothing about what it
+   * shows: Ierne Snooker's bracket track is as wide as its scrolled viewport, and its rounds overflow
+   * it sideways, so with the viewport scrolled far right the track is wholly off screen while the
+   * round in view is one of its children. Content that a clipping overflow keeps inside doesn't count.
+   */
+  function spillsOut(el) {
+    var cs = getComputedStyle(el);
+    var wide = el.scrollWidth > el.clientWidth + 1 && cs.overflowX === 'visible';
+    var tall = el.scrollHeight > el.clientHeight + 1 && cs.overflowY === 'visible';
+    return wide || tall;
+  }
+
+  /**
    * Mark what the copy would get wrong: sticky elements that are stuck (with the offset that puts
    * them where they are on screen), boxes scrolled inside the page (with their scroll offsets),
    * open modal <dialog>s (with their place on screen: the copy is not in the top layer) and items of
@@ -327,6 +352,14 @@ var FeedbackReport = (function () {
    * with the whole page, not the visible part: a long chord strip and beat grid (Stomper) took 5 s
    * to copy in full and under 1 s like this. Only items whose layout a fixed size reproduces are
    * emptied: see mayEmpty().
+   *
+   * Elements with display: none are left out of the copy altogether: they draw nothing and take no
+   * space, but the copy would still clone and style every node inside them. BGS's leaderboard keeps
+   * about 19,000 hidden hole-by-hole cells.
+   *
+   * Pictures wholly off screen keep their size but not their image: the copy would otherwise
+   * download and embed every one (BGS's leaderboard has about 60 scorecard photos in table rows,
+   * which mayEmpty() can't empty). With both, its capture went from about 40 s to about 1 s.
    */
   function markLayout() {
     var marked = [];
@@ -346,10 +379,27 @@ var FeedbackReport = (function () {
     for (var i = 0; i < all.length; i++) {
       var el = all[i];
       if (lastOff && lastOff.contains(el)) continue;   // inside an emptied item: not copied
+      var display = getComputedStyle(el).display;
+      if (display === 'none') {
+        el.setAttribute('data-fb-none', '');
+        marked.push(el);
+        lastOff = el;
+        continue;
+      }
+      if (el.tagName === 'IMG') {
+        var pic = el.getBoundingClientRect();
+        if (pic.bottom < 0 || pic.top > vh || pic.right < 0 || pic.left > vw) {
+          var ps = getComputedStyle(el);
+          el.setAttribute('data-fb-noimg', ps.width + ' ' + ps.height);
+          marked.push(el);
+          continue;
+        }
+      }
       var parent = el.parentElement;
       if (parent && parent !== document.body && el.firstChild && mayEmpty(el, parent)) {
         var box = el.getBoundingClientRect();
-        if (box.width && box.height && (box.bottom < 0 || box.top > vh || box.right < 0 || box.left > vw)) {
+        if (box.width && box.height && (box.bottom < 0 || box.top > vh || box.right < 0 || box.left > vw) &&
+            !spillsOut(el)) {
           // The layout size (the box on screen is after transforms such as scale), as the element's
           // own box-sizing measures it.
           var cs = getComputedStyle(el);
@@ -384,6 +434,8 @@ var FeedbackReport = (function () {
       el.removeAttribute('data-fb-scroll');
       el.removeAttribute('data-fb-modal');
       el.removeAttribute('data-fb-off');
+      el.removeAttribute('data-fb-none');
+      el.removeAttribute('data-fb-noimg');
     });
   }
 
@@ -429,6 +481,16 @@ var FeedbackReport = (function () {
       set('max-height', wh[1]);
       set('flex', 'none');
     });
+    // Off-screen pictures: a blank of the same size, so the copy doesn't download them (it embeds
+    // images after this hook runs, and skips data URLs).
+    root.querySelectorAll('img[data-fb-noimg]').forEach(function (img) {
+      var wh = img.getAttribute('data-fb-noimg').split(' ');
+      img.removeAttribute('data-fb-noimg');
+      img.removeAttribute('srcset');
+      img.src = BLANK_GIF;
+      img.style.setProperty('width', wh[0], 'important');
+      img.style.setProperty('height', wh[1], 'important');
+    });
     root.querySelectorAll('[data-fb-stick]').forEach(function (n) {
       n.style.setProperty('position', 'relative', 'important');
       n.style.setProperty('top', n.getAttribute('data-fb-stick') + 'px', 'important');
@@ -473,10 +535,36 @@ var FeedbackReport = (function () {
     return url;
   }
 
+  /** Resolves when the pictures on screen have loaded (or failed), or after VISIBLE_IMAGES_MS. */
+  function visibleImagesLoaded() {
+    var vw = window.innerWidth;
+    var vh = window.innerHeight;
+    var waits = [];
+    for (var i = 0; i < document.images.length; i++) {
+      var img = document.images[i];
+      if (img.complete) continue;
+      var r = img.getBoundingClientRect();
+      if (!r.width || !r.height || r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw) continue;
+      waits.push(new Promise(function (resolve) {
+        img.addEventListener('load', resolve, { once: true });
+        img.addEventListener('error', resolve, { once: true });
+      }));
+    }
+    if (!waits.length) return Promise.resolve();
+    return Promise.race([
+      Promise.all(waits),
+      new Promise(function (resolve) { setTimeout(resolve, VISIBLE_IMAGES_MS); })
+    ]);
+  }
+
   /** The visible part of the page, any open dialog included, as a JPEG data URL. */
   function captureScreen() {
     var marked = [];
-    var work = loadLib().then(function (lib) {
+    var lib = null;
+    var work = loadLib().then(function (l) {
+      lib = l;
+      return visibleImagesLoaded();
+    }).then(function () {
       marked = markLayout();
       var phone = window.devicePixelRatio > 1 && window.innerWidth < 700;
       return lib.domToCanvas(document.body, {
@@ -487,7 +575,7 @@ var FeedbackReport = (function () {
         style: { marginTop: (-window.scrollY) + 'px', marginLeft: (-window.scrollX) + 'px' },
         filter: keepNode,
         onCloneNode: fixClone,
-        timeout: CAPTURE_TIMEOUT_MS
+        timeout: LIB_MEDIA_TIMEOUT_MS
       });
     }).then(function (canvas) {
       unmark(marked);
