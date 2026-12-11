@@ -333,6 +333,10 @@ window.StomperHelpCatalog = {
       title: 'Details sent with it',
       body: 'The address, open window, app version and device sent with every report.'
     },
+    'feedback.mark': {
+      title: 'Draw on the picture',
+      body: 'Tap a picture to draw on it: circle or underline what you mean, so it is clear which part of the screen the report is about. Undo takes back the last line, Clear all of them, Done keeps them.'
+    },
     'feedback.send': {
       title: 'Send report',
       body: 'Sends the report. You can follow it under Reports in your account.'
@@ -394,8 +398,20 @@ window.StomperHelpCatalog = {
       body: 'Where the work is planned or which change fixed it. Filled in when the reports are reviewed.'
     },
     'reports.save': {
-      title: 'Save review',
-      body: 'Saves the status and the reply.'
+      title: 'Save',
+      body: 'Saves your changes to the report (kind, description, pictures) and, for admins, the status and the reply.'
+    },
+    'reports.edit': {
+      title: 'Bug or Idea, and the description',
+      body: 'Correct the description or switch the report between Bug and Idea, then tap Save. You can change your own report while it is still new; admins can change any report.'
+    },
+    'reports.pens': {
+      title: 'Yellow and red pens',
+      body: 'Tap a pen to draw on this picture in that colour and show what the report is about. The marks go into the stored picture when you tap Save; Cancel leaves it as it was.'
+    },
+    'reports.attach': {
+      title: 'Attach a picture',
+      body: 'Adds a picture to the report, such as a screenshot taken with your phone. Up to three pictures in all; each is shrunk to about 100 KB. It is kept when you tap Save.'
     },
     'reports.delete': {
       title: 'Delete report',

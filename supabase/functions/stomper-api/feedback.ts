@@ -260,6 +260,65 @@ export async function setFeedbackStatus(sql: Sql, b: Data) {
   return { success: true, report: toReport(await loadReport(sql, id), false) };
 }
 
+/**
+ * Correct a report's kind or text, replace its pictures with marked copies, or add pictures: the
+ * reporter while it is new, the reviewer at any status. images[]: { index (0-based in image_paths),
+ * base64, mimeType } replaces; addImages[]: { base64, mimeType } adds, up to MAX_IMAGES in all.
+ */
+export async function editFeedback(sql: Sql, data: Data) {
+  const r = await loadReport(sql, uuidField(data.id, "Report"));
+  const a = await requireReader(sql, data.token, r);
+  if (!a.isAdmin && r.status !== "new") {
+    throw new ApiError("Only new reports can be edited by their reporter.", 409);
+  }
+  const kind = "kind" in data ? oneOf(data.kind, KINDS, "Kind") : r.kind;
+  const description = "description" in data ? str(data.description) : r.description;
+  if (!description) throw new ApiError("Describe the bug or idea");
+  if (description.length > MAX_DESCRIPTION) {
+    throw new ApiError(`The description is too long (${MAX_DESCRIPTION} characters at most)`);
+  }
+  const imagesIn = Array.isArray(data.images) ? data.images : [];
+  const seen = new Set<number>();
+  const replace = imagesIn.map((img) => {
+    const o = (img && typeof img === "object" ? img : {}) as Data;
+    const index = Number(o.index);
+    if (!Number.isInteger(index) || index < 0 || index >= r.image_paths.length || seen.has(index)) {
+      throw new ApiError("That picture is not part of this report");
+    }
+    seen.add(index);
+    return { index, ...decodeImage(o.base64 ?? o.data, o.mimeType ?? o.mime) };
+  });
+  const addIn = Array.isArray(data.addImages) ? data.addImages : [];
+  if (r.image_paths.length + addIn.length > MAX_IMAGES) throw new ApiError(`${MAX_IMAGES} pictures at most`);
+  const add = addIn.map((img) => {
+    const o = (img && typeof img === "object" ? img : {}) as Data;
+    return decodeImage(o.base64 ?? o.data, o.mimeType ?? o.mime);
+  });
+  // A marked picture overwrites the stored one at <reportId>/<n>.<ext>; the unmarked original isn't kept.
+  const paths = [...r.image_paths];
+  const old: string[] = [];
+  for (const img of replace) {
+    const path = `${r.id}/${img.index + 1}.${extFor(img.mime)}`;
+    await upload(FEEDBACK_BUCKET, path, img.bytes, img.mime);
+    if (paths[img.index] !== path) {
+      old.push(paths[img.index]!);
+      paths[img.index] = path;
+    }
+  }
+  for (const img of add) {
+    const path = `${r.id}/${paths.length + 1}.${extFor(img.mime)}`;
+    await upload(FEEDBACK_BUCKET, path, img.bytes, img.mime);
+    paths.push(path);
+  }
+  await sql`
+    update stomper.feedback_reports
+       set kind = ${kind}, description = ${description}, image_paths = ${paths}::text[], updated_at = now()
+     where id = ${r.id}::uuid`;
+  await remove(FEEDBACK_BUCKET, old).catch(() => {});
+  const images = await Promise.all(paths.map(async (p) => ({ url: await signedUrl(FEEDBACK_BUCKET, p) })));
+  return { success: true, report: { ...toReport(await loadReport(sql, r.id), true), images } };
+}
+
 export async function deleteFeedback(sql: Sql, b: Data) {
   const r = await loadReport(sql, uuidField(b.id, "Report"));
   const a = await requireReader(sql, b.token, r);

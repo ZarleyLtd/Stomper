@@ -2,7 +2,10 @@
    cursor-sites-shared/feedback/FEEDBACK_REPORT.md). A dialog lists them newest first with a status
    filter; opening one shows what was sent and, for admins, a Review section (status and a reply to the
    reporter). Reporters see their own reports; admins see everyone's. The feedback-review skill fills in
-   the plan line. Report text, page text and field values are shown as text, never as HTML. */
+   the plan line. Report text, page text and field values are shown as text, never as HTML.
+   Whoever may change a report (its reporter while it is new, admins always) gets it ready to edit: the
+   kind, the description, yellow and red pens to draw on each picture (FeedbackReport.markPicture), and
+   Attach a picture while it holds fewer than 3; one Save sends editFeedback and, for admins, the review. */
 window.Reports = (function () {
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -10,7 +13,11 @@ window.Reports = (function () {
   const LABEL = { all: 'All', new: 'New', planned: 'Planned', done: 'Done', declined: 'Declined', duplicate: 'Duplicate' };
   const fmtWhen = (iso) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-  const st = { status: 'all', mine: false, reports: [], counts: {}, nextBefore: null, canReview: false, current: null };
+  const PENS = [{ color: '#facc15', name: 'yellow' }, { color: '#e11d48', name: 'red' }];
+
+  // marked: stored picture index -> marked JPEG data URL; added: pictures added in this dialog. Sent on Save.
+  const st = { status: 'all', mine: false, reports: [], counts: {}, nextBefore: null, canReview: false, current: null,
+    marked: {}, added: [] };
 
   function brief(text, el) {
     window.BriefMessage.show(text, el);
@@ -89,12 +96,48 @@ window.Reports = (function () {
       `<tr><th>${esc(f.label)}<small>${esc(f.where)}</small></th><td>${esc(f.value)}</td></tr>`).join('')}</tbody></table>`;
   }
 
+  const penButton = (pen) => `<button type="button" class="report-pen js-mark" data-color="${pen.color}"
+    aria-label="Draw on it in ${pen.name}" title="Draw in ${pen.name}" data-help="reports.pens"><svg viewBox="0 0 24 24" width="18" height="18"
+    aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z" fill="${pen.color}" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></button>`;
+
+  /** Stored pictures with the pens (shown marked once drawn on), added ones with the pens and Remove, and Attach while there is room. */
+  function picturesHtml(r) {
+    const max = (window.FeedbackReport && FeedbackReport.maxImages) || 3;
+    const stored = (r.images || []).map((im, i) => {
+      if (!im.url) return '<span class="muted">Picture unavailable</span>';
+      const m = st.marked[i];
+      const img = `<img src="${esc(m || im.url)}" alt="Picture ${i + 1}">`;
+      return `<figure class="report-pic${m ? ' is-marked' : ''}" data-pic="s${i}">
+        ${m ? `<a>${img}</a>` : `<a href="${esc(im.url)}" target="_blank" rel="noopener">${img}</a>`}
+        <figcaption class="report-pens">${PENS.map(penButton).join('')}</figcaption></figure>`;
+    }).join('');
+    const added = st.added.map((u, i) => `<figure class="report-pic is-new" data-pic="a${i}"><a><img src="${esc(u)}" alt="Added picture ${i + 1}"></a>
+      <figcaption class="report-pens">${PENS.map(penButton).join('')}<button type="button" class="report-pen js-remove"
+        aria-label="Remove this picture" title="Remove"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path
+        d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></figcaption></figure>`).join('');
+    const attach = (r.images || []).length + st.added.length < max
+      ? '<p class="report-attach"><button type="button" class="pill pill-small js-attach" data-help="reports.attach">Attach a picture</button></p>' : '';
+    return stored + added + attach;
+  }
+
+  function editHtml(r) {
+    const kind = (v, label) => `<label><input type="radio" name="editKind" value="${v}"${r.kind === v ? ' checked' : ''}> ${label}</label>`;
+    return `<div class="report-kind" role="radiogroup" aria-label="Kind" data-help="reports.edit">${kind('bug', 'Bug')}${kind('idea', 'Idea')}</div>
+      <label data-help="reports.edit">Description
+        <textarea id="editDescription" class="dlg-input" rows="5" maxlength="5000">${esc(r.description)}</textarea></label>
+      <div class="report-images" id="reportPics" data-help="reports.images">${picturesHtml(r)}</div>
+      <input type="file" accept="image/*" hidden id="reportFile">`;
+  }
+
   function renderReport(r) {
     const me = window.Account.account();
     const mine = me && me.handle === r.reporterHandle;
     const ctx = r.context || {};
     const { fields, ...rest } = ctx;
     const canDelete = st.canReview || (mine && r.status === 'new');
+    const canEdit = canDelete && !!(window.FeedbackReport && FeedbackReport.markPicture);
+    st.marked = {};
+    st.added = [];
     $('reportHead').textContent = (r.kind === 'idea' ? 'Idea' : 'Bug') + ' report';
     $('reportBody').innerHTML = `
       <div class="report-tags" data-help="reports.status">
@@ -102,14 +145,20 @@ window.Reports = (function () {
         <span class="report-tag status-${esc(r.status)}">${esc(LABEL[r.status] || r.status)}</span>
         <span class="muted">${esc(r.reporterHandle)} · ${esc(fmtWhen(r.createdAt))}</span>
       </div>
-      <p class="report-desc">${esc(r.description)}</p>
+      ${canEdit ? '' : `<p class="report-desc">${esc(r.description)}</p>`}
       ${r.reviewNote && !st.canReview ? `<p class="report-reply" data-help="reports.reply"><b>Reply:</b> ${esc(r.reviewNote)}</p>` : ''}
-      ${r.images && r.images.length ? `<div class="report-images" data-help="reports.images">${r.images.map((im, i) => im.url
+      ${!canEdit && r.images && r.images.length ? `<div class="report-images" data-help="reports.images">${r.images.map((im, i) => im.url
         ? `<a href="${esc(im.url)}" target="_blank" rel="noopener"><img src="${esc(im.url)}" alt="Picture ${i + 1}"></a>`
         : '<span class="muted">Picture unavailable</span>').join('')}</div>` : ''}
       ${r.url ? `<p class="report-open"><a href="${esc(r.url)}" data-help="reports.openPage">Open this page</a>
         <span class="muted">(${esc(r.page || 'page')}${r.appVersion ? ' · ' + esc(r.appVersion) : ''})</span></p>` : ''}
-      ${st.canReview ? reviewHtml(r) : (r.planRef ? `<p class="report-plan"><b>Plan:</b> ${esc(r.planRef)}</p>` : '')}
+      ${canEdit || st.canReview ? `<form id="reportForm" class="report-review acct-form">
+        ${canEdit ? editHtml(r) : ''}
+        ${st.canReview ? reviewHtml(r) : ''}
+        <p id="reviewMsg" class="acct-msg" hidden></p>
+        <div class="report-actions"><button class="pill" type="button" data-close>Cancel</button>
+          <button class="pill accent" type="submit" data-help="reports.save">Save</button></div>
+      </form>` : (r.planRef ? `<p class="report-plan"><b>Plan:</b> ${esc(r.planRef)}</p>` : '')}
       <details class="report-more" data-help="reports.captured"><summary>What was captured</summary>
         ${fieldsTable(fields)}
         <pre class="report-pre">${esc(JSON.stringify(rest, null, 2))}</pre>
@@ -119,8 +168,7 @@ window.Reports = (function () {
   }
 
   function reviewHtml(r) {
-    return `<form id="reviewForm" class="report-review acct-form">
-      <h3 class="acct-section">Review</h3>
+    return `<h3 class="acct-section">Review</h3>
       <label data-help="reports.setStatus">Status
         <select id="reviewStatus" class="dlg-input">${STATUSES.map((s) =>
           `<option value="${s}"${s === r.status ? ' selected' : ''}>${LABEL[s]}</option>`).join('')}</select></label>
@@ -128,29 +176,43 @@ window.Reports = (function () {
         <input id="reviewDup" class="dlg-input" value="${esc(r.duplicateOf || '')}" autocomplete="off" spellcheck="false"></label>
       <label data-help="reports.reply">Reply to the reporter
         <textarea id="reviewNote" class="dlg-input" rows="3" maxlength="2000">${esc(r.reviewNote || '')}</textarea></label>
-      <p class="report-plan" data-help="reports.plan"><b>Plan item or fix:</b> ${r.planRef ? esc(r.planRef) : '<span class="muted">none yet</span>'}</p>
-      <p id="reviewMsg" class="acct-msg" hidden></p>
-      <button class="pill accent acct-submit" type="submit" data-help="reports.save">Save review</button>
-    </form>`;
+      <p class="report-plan" data-help="reports.plan"><b>Plan item or fix:</b> ${r.planRef ? esc(r.planRef) : '<span class="muted">none yet</span>'}</p>`;
   }
 
-  async function saveReview(e) {
+  async function saveReport(e) {
     e.preventDefault();
+    const r = st.current;
     const btn = e.target.querySelector('[type="submit"]');
     const msg = $('reviewMsg');
-    const status = $('reviewStatus').value;
     btn.disabled = true;
     msg.hidden = true;
     try {
-      await window.Account.call('setFeedbackStatus', {
-        id: st.current.id, status, reviewNote: $('reviewNote').value,
-        duplicateOf: status === 'duplicate' ? $('reviewDup').value.trim() : null,
-      });
+      if ($('editDescription')) {
+        const description = $('editDescription').value.trim();
+        if (!description) throw new Error('Describe the bug or idea');
+        const checked = e.target.querySelector('input[name="editKind"]:checked');
+        const kind = checked ? checked.value : r.kind;
+        const images = Object.keys(st.marked).map((i) => ({ index: Number(i), base64: st.marked[i], mimeType: 'image/jpeg' }));
+        const addImages = st.added.map((u) => ({ base64: u, mimeType: 'image/jpeg' }));
+        if (kind !== r.kind || description !== r.description || images.length || addImages.length) {
+          const edit = { id: r.id, kind, description };
+          if (images.length) edit.images = images;
+          if (addImages.length) edit.addImages = addImages;
+          await window.Account.call('editFeedback', edit);
+        }
+      }
+      if (st.canReview) {
+        const status = $('reviewStatus').value;
+        await window.Account.call('setFeedbackStatus', {
+          id: r.id, status, reviewNote: $('reviewNote').value,
+          duplicateOf: status === 'duplicate' ? $('reviewDup').value.trim() : null,
+        });
+      }
       brief('Saved', btn);
       await show(st.current.id);
       if ($('reportsDlg').open) load(false);
     } catch (err) {
-      msg.textContent = err.message || 'Could not save the review';
+      msg.textContent = err.message || 'Could not save the report';
       msg.className = 'acct-msg err';
       msg.hidden = false;
     } finally {
@@ -180,6 +242,24 @@ window.Reports = (function () {
     }
   }
 
+  /** A pen (draw on the picture in its colour), Remove (an added picture) or Attach a picture. */
+  function editPicture(btn) {
+    const r = st.current;
+    const redraw = () => { $('reportPics').innerHTML = picturesHtml(r); };
+    if (btn.classList.contains('js-attach')) { $('reportFile').click(); return; }
+    const key = btn.closest('[data-pic]').dataset.pic;
+    const i = Number(key.slice(1));
+    const stored = key[0] === 's';
+    if (btn.classList.contains('js-remove')) { st.added.splice(i, 1); redraw(); return; }
+    const src = stored ? (st.marked[i] || r.images[i].url) : st.added[i];
+    FeedbackReport.markPicture(src, { color: btn.dataset.color }).then((u) => {
+      if (!u) return;
+      if (stored) st.marked[i] = u;
+      else st.added[i] = u;
+      redraw();
+    }).catch((err) => brief(err.message || 'Could not open the picture', btn));
+  }
+
   // ---------------------------------------------------------------- wiring
   function init() {
     for (const id of ['reportsDlg', 'reportDlg']) {
@@ -204,10 +284,22 @@ window.Reports = (function () {
     $('reportBody').addEventListener('change', (e) => {
       if (e.target.id === 'reviewStatus') $('reviewDupRow').hidden = e.target.value !== 'duplicate';
     });
-    $('reportBody').addEventListener('submit', (e) => { if (e.target.id === 'reviewForm') saveReview(e); });
+    $('reportBody').addEventListener('submit', (e) => { if (e.target.id === 'reportForm') saveReport(e); });
+    $('reportBody').addEventListener('change', (e) => {
+      if (e.target.id !== 'reportFile') return;
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      FeedbackReport.compressPicture(file).then((u) => {
+        st.added.push(u);
+        $('reportPics').innerHTML = picturesHtml(st.current);
+      }).catch((err) => brief(err.message || 'Could not read the picture', $('reportPics')));
+    });
     $('reportBody').addEventListener('click', (e) => {
       const b = e.target.closest('#reportDelete');
       if (b) del(b);
+      const pic = e.target.closest('.js-mark, .js-remove, .js-attach');
+      if (pic) editPicture(pic);
       // Open this page: the address carries the song (#v=…), so close the dialogs to show it.
       if (e.target.closest('.report-open a')) { $('reportDlg').close(); $('reportsDlg').close(); }
     });

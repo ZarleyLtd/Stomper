@@ -277,6 +277,28 @@ button { font: inherit; color: inherit; }
 .report-review label[hidden] { display: none; }
 .report-review .dlg-input { color: var(--text); font-size: 15px; }
 .report-review { gap: 10px; }
+/* Editing a report: kind, pictures with pens to draw on them, Attach, and Cancel / Save. */
+.report-kind { display: flex; gap: 6px; }
+.report-kind label { flex-direction: row; align-items: center; gap: 6px; padding: 5px 12px; border: 1px solid var(--line);
+  border-radius: 999px; color: var(--text); font-size: 14px; cursor: pointer; }
+.report-kind label:has(input:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 700; }
+.report-kind input { margin: 0; accent-color: var(--accent); }
+.report-pic { display: flex; align-items: stretch; gap: 6px; margin: 0; }
+.report-pic a { display: block; }
+.report-pens { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.report-pen { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--line);
+  border-radius: 50%; background: var(--cell); color: var(--text); cursor: pointer; }
+.report-pen:hover, .report-pen:focus-visible { border-color: var(--muted); }
+.report-pic.is-marked img, .report-pic.is-new img { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Level with the bottom of the picture: the figure stretches the pens' column to the picture's height. */
+.report-pic.is-marked .report-pens::after, .report-pic.is-new .report-pens::after { content: 'Marked: Save to keep it';
+  margin-top: auto; max-width: 5.5rem; font-size: 12px; line-height: 1.2; color: var(--muted); }
+.report-pic.is-new .report-pens::after { content: 'New: Save to keep it'; }
+.report-attach { align-self: flex-end; }
+/* .acct-form may shrink (min-height: 0); this one grows with its pictures, so the dialog body scrolls instead. */
+.report-body > #reportForm { flex: none; }
+.report-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.report-actions .pill { padding: 8px 14px; }
 .report-more summary { cursor: pointer; font-weight: 600; font-size: 14px; }
 .report-fields { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 13px; }
 .report-fields th, .report-fields td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: left;

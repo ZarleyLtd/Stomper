@@ -37,6 +37,8 @@
  *     (own reports; admins see all)
  *   getFeedback { id } -> { report } with context, pageText and images[]: { url } (the reporter or an admin)
  *   setFeedbackStatus { id, status, reviewNote?, planRef?, duplicateOf? } (admins)
+ *   editFeedback { id, kind?, description?, images[]?: { index, base64, mimeType }, addImages[]?: { base64, mimeType } }
+ *     -> { report } as getFeedback (admins; the reporter while the report is new)
  *   deleteFeedback { id } (admins; the reporter while the report is new)
  *
  * Secrets: SUPABASE_DB_URL, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (provided by Supabase), STOMPER_WRITE_KEY, YOUTUBE_API_KEY (YouTube Data API v3).
@@ -173,6 +175,7 @@ Deno.serve(async (req) => {
         case "listFeedback": return json(await feedback.listFeedback(sql, b));
         case "getFeedback": return json(await feedback.getFeedback(sql, b));
         case "setFeedbackStatus": return json(await feedback.setFeedbackStatus(sql, b));
+        case "editFeedback": return json(await feedback.editFeedback(sql, b));
         case "deleteFeedback": return json(await feedback.deleteFeedback(sql, b));
       }
       requireKey(b.key);

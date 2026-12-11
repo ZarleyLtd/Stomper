@@ -89,11 +89,16 @@ var FeedbackReport = (function () {
    * in the copy, so a short timeout here only cuts that useless wait.
    */
   var LIB_MEDIA_TIMEOUT_MS = 1500;
-  var SKIP_CLASSES = ['feedback-fab', 'feedback-dialog', 'working-indicator', 'brief-message'];
+  var SKIP_CLASSES = ['feedback-fab', 'feedback-dialog', 'feedback-mark', 'working-indicator', 'brief-message'];
+  var MAX_MARKED = 10;
+  var MARK_COLOR = '#e11d48';
+  var PEN_SVG = '<svg class="feedback-dialog__pen" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">' +
+    '<path d="M4 20l1-4L16 5l3 3L8 19z" fill="#fff" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
   var BLANK_GIF = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
   var fab = null;
   var overlay = null;
+  var markView = null;
   var busy = false;
   var libPromise = null;
   var extraContext = [];
@@ -557,15 +562,20 @@ var FeedbackReport = (function () {
     ]);
   }
 
-  /** The visible part of the page, any open dialog included, as a JPEG data URL. */
+  /**
+   * The visible part of the page, any open dialog included: { url } (a JPEG data URL) and { view },
+   * the page area it covers (width, height and scroll), to find what is under the reporter's marks.
+   */
   function captureScreen() {
     var marked = [];
     var lib = null;
+    var view = null;
     var work = loadLib().then(function (l) {
       lib = l;
       return visibleImagesLoaded();
     }).then(function () {
       marked = markLayout();
+      view = { w: document.documentElement.clientWidth, h: window.innerHeight, x: window.scrollX, y: window.scrollY };
       var phone = window.devicePixelRatio > 1 && window.innerWidth < 700;
       return lib.domToCanvas(document.body, {
         scale: phone ? 2 : 1,
@@ -579,7 +589,7 @@ var FeedbackReport = (function () {
       });
     }).then(function (canvas) {
       unmark(marked);
-      return canvasToJpeg(canvas);
+      return { url: canvasToJpeg(canvas), view: view };
     }, function (err) {
       unmark(marked);
       throw err;
@@ -617,6 +627,233 @@ var FeedbackReport = (function () {
     });
   }
 
+  /* ---------- marking pictures ---------- */
+
+  /** An Image from a data URL or a URL. A URL is fetched as a blob, so the canvas can be read back. */
+  function loadPicture(src) {
+    var got = /^data:/i.test(src)
+      ? Promise.resolve({ url: src, blob: false })
+      : fetch(src).then(function (res) {
+        if (!res.ok) throw new Error('The picture could not be loaded');
+        return res.blob();
+      }).then(function (b) { return { url: URL.createObjectURL(b), blob: true }; });
+    return got.then(function (u) {
+      return new Promise(function (resolve, reject) {
+        var img = new Image();
+        img.onload = function () { if (u.blob) URL.revokeObjectURL(u.url); resolve(img); };
+        img.onerror = function () {
+          if (u.blob) URL.revokeObjectURL(u.url);
+          reject(new Error('The picture could not be read'));
+        };
+        img.src = u.url;
+      });
+    });
+  }
+
+  function markColor(el) {
+    var c = el ? getComputedStyle(el).getPropertyValue('--feedback-mark').trim() : '';
+    return c || MARK_COLOR;
+  }
+
+  /** Strokes are lists of { x, y } in the picture's own pixels. */
+  function drawStrokes(g, strokes, color, width) {
+    g.strokeStyle = color;
+    g.lineWidth = width;
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    strokes.forEach(function (s) {
+      g.beginPath();
+      g.moveTo(s[0].x, s[0].y);
+      if (s.length === 1) g.lineTo(s[0].x + 0.01, s[0].y);   // a tap leaves a dot
+      for (var i = 1; i < s.length; i++) g.lineTo(s[i].x, s[i].y);
+      g.stroke();
+    });
+  }
+
+  function penWidth(img) {
+    return Math.max(4, Math.round(img.naturalWidth * 0.006));
+  }
+
+  /** The picture with its strokes drawn in, as a JPEG data URL of about TARGET_BYTES. */
+  function flatten(img, strokes, color) {
+    var c = document.createElement('canvas');
+    c.width = img.naturalWidth;
+    c.height = img.naturalHeight;
+    var g = c.getContext('2d');
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(img, 0, 0);
+    drawStrokes(g, strokes, color, penWidth(img));
+    return canvasToJpeg(c);
+  }
+
+  /**
+   * The mark view must sit above the report dialog and any app dialog it was opened from. Apps raise
+   * --feedback-dialog-z (theGolfApp and BGS use 10020), so go 10 above the highest of them.
+   */
+  function raiseAbove(view) {
+    var top = 0;
+    [overlay].concat(openDialogs()).forEach(function (el) {
+      var z = el ? parseInt(getComputedStyle(el).zIndex, 10) : NaN;
+      if (!isNaN(z) && z > top) top = z;
+    });
+    var own = parseInt(getComputedStyle(view).zIndex, 10) || 0;
+    if (top + 10 > own) view.style.zIndex = String(top + 10);
+  }
+
+  /**
+   * The mark view: the picture as large as fits, drawn on with a finger or the mouse. Resolves to the
+   * strokes (starting from the ones given) when the reporter taps Done, presses Escape or taps outside.
+   */
+  function openMarkView(img, strokes, penColor) {
+    return new Promise(function (resolve) {
+      var list = strokes.slice();
+      var drawing = null;
+      var view = document.createElement('div');
+      view.className = 'feedback-mark';
+      view.setAttribute('role', 'dialog');
+      view.setAttribute('aria-modal', 'true');
+      view.setAttribute('aria-label', 'Mark the picture');
+      view.innerHTML =
+        '<div class="feedback-mark__bar" data-help="feedback.mark">' +
+        '<span class="feedback-mark__hint">Circle or underline what you mean.</span>' +
+        '<button type="button" class="feedback-mark__btn js-fb-undo">Undo</button>' +
+        '<button type="button" class="feedback-mark__btn js-fb-clear">Clear</button>' +
+        '<button type="button" class="feedback-mark__btn feedback-mark__btn--done js-fb-done">Done</button>' +
+        '</div>' +
+        '<div class="feedback-mark__stage"><canvas class="feedback-mark__canvas"></canvas></div>';
+      host().appendChild(view);
+      raiseAbove(view);
+      markView = view;
+      var canvas = view.querySelector('canvas');
+      var stage = view.querySelector('.feedback-mark__stage');
+      var undoBtn = view.querySelector('.js-fb-undo');
+      var clearBtn = view.querySelector('.js-fb-clear');
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      var g = canvas.getContext('2d');
+      var color = penColor || markColor(view);
+      var width = penWidth(img);
+
+      function redraw() {
+        g.clearRect(0, 0, canvas.width, canvas.height);
+        g.drawImage(img, 0, 0);
+        drawStrokes(g, list, color, width);
+        undoBtn.disabled = clearBtn.disabled = !list.length;
+      }
+      function point(ev) {
+        var r = canvas.getBoundingClientRect();
+        return {
+          x: Math.round((ev.clientX - r.left) * canvas.width / r.width),
+          y: Math.round((ev.clientY - r.top) * canvas.height / r.height)
+        };
+      }
+      function done() {
+        window.removeEventListener('keydown', onMarkKey, true);
+        view.remove();
+        markView = null;
+        resolve(list);
+      }
+      function onMarkKey(ev) {
+        if (ev.key !== 'Escape' || document.querySelector('.help-popover')) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        done();
+      }
+
+      canvas.addEventListener('pointerdown', function (ev) {
+        if (ev.button > 0) return;
+        ev.preventDefault();
+        if (canvas.setPointerCapture) canvas.setPointerCapture(ev.pointerId);
+        drawing = [point(ev)];
+        list.push(drawing);
+        redraw();
+      });
+      canvas.addEventListener('pointermove', function (ev) {
+        if (!drawing) return;
+        drawing.push(point(ev));
+        redraw();
+      });
+      canvas.addEventListener('pointerup', function () { drawing = null; });
+      canvas.addEventListener('pointercancel', function () { drawing = null; });
+      undoBtn.addEventListener('click', function () { list.pop(); redraw(); });
+      clearBtn.addEventListener('click', function () { list = []; redraw(); });
+      view.querySelector('.js-fb-done').addEventListener('click', done);
+      view.addEventListener('click', function (ev) { if (ev.target === view || ev.target === stage) done(); });
+      window.addEventListener('keydown', onMarkKey, true);
+      redraw();
+      view.querySelector('.js-fb-done').focus({ preventScroll: true });
+    });
+  }
+
+  /** What is under a mark: worth recording only for elements the reporter could see. */
+  function describeElement(el) {
+    var d = openDialogs().filter(function (x) { return x.contains(el); }).pop();
+    var helpEl = el.closest('[data-help]');
+    var isField = /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName);
+    var text = isField ? fieldLabel(el) : tidyText(el.innerText).replace(/\n/g, ' ');
+    return {
+      tag: el.tagName.toLowerCase(),
+      id: el.id || '',
+      classes: Array.prototype.slice.call(el.classList, 0, 3).join(' '),
+      text: text.slice(0, 80),
+      help: helpEl ? helpEl.getAttribute('data-help') : '',
+      where: d ? 'dialog: ' + dialogTitle(d) : 'page'
+    };
+  }
+
+  /**
+   * The elements under the screenshot's marks: the centre of each stroke, mapped back to the page.
+   * Nothing if the page has scrolled or changed size since the capture (a wrong pointer is worse).
+   */
+  function elementsUnder(strokes, img, view) {
+    if (!view || !strokes.length || !document.elementsFromPoint) return [];
+    if (window.scrollX !== view.x || window.scrollY !== view.y ||
+      document.documentElement.clientWidth !== view.w || window.innerHeight !== view.h) return [];
+    var ratio = view.w / img.naturalWidth;
+    var covers = [overlay, markView].filter(Boolean);
+    var before = covers.map(function (el) { return el.style.visibility; });
+    covers.forEach(function (el) { el.style.visibility = 'hidden'; });
+    var out = [];
+    try {
+      strokes.forEach(function (s) {
+        if (out.length >= MAX_MARKED) return;
+        var xs = s.map(function (p) { return p.x; });
+        var ys = s.map(function (p) { return p.y; });
+        var cx = (Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2 * ratio;
+        var cy = (Math.min.apply(null, ys) + Math.max.apply(null, ys)) / 2 * ratio;
+        var hits = document.elementsFromPoint(cx, cy);
+        for (var i = 0; i < hits.length; i++) {
+          var el = hits[i];
+          if (el === document.documentElement || el === document.body) break;
+          if (!keepNode(el) || el.closest('.' + SKIP_CLASSES.join(', .'))) continue;
+          if (el.closest('[data-feedback-skip]')) break;
+          out.push(describeElement(el));
+          break;
+        }
+      });
+    } finally {
+      covers.forEach(function (el, i) { el.style.visibility = before[i]; });
+    }
+    return out;
+  }
+
+  /**
+   * Mark a picture from outside the report (the Reports page). opts.color: the pen's colour (default
+   * --feedback-mark). Resolves to a JPEG data URL, or null if nothing was drawn.
+   */
+  function markPicture(src, opts) {
+    var color = (opts && opts.color) || markColor(document.body);
+    if (markView) return Promise.resolve(null);
+    var work = loadPicture(src);
+    if (window.WorkingIndicator) work = WorkingIndicator.withWorking(work, 'Opening the picture…');
+    return work.then(function (img) {
+      return openMarkView(img, [], color).then(function (strokes) {
+        return strokes.length ? flatten(img, strokes, color) : null;
+      });
+    });
+  }
+
   /* ---------- dialog ---------- */
 
   function close() {
@@ -629,7 +866,7 @@ var FeedbackReport = (function () {
   }
 
   function onKey(ev) {
-    if (ev.key !== 'Escape' || !overlay) return;
+    if (ev.key !== 'Escape' || !overlay || markView) return;
     if (document.querySelector('.help-popover, .confirm-dialog')) return;
     ev.preventDefault();
     ev.stopPropagation();
@@ -651,8 +888,12 @@ var FeedbackReport = (function () {
     }).join('') + '</dl>';
   }
 
-  function openReport(ctx, shot, shotError) {
-    var attached = [];   // data URLs
+  function openReport(ctx, shotUrl, shotError) {
+    // A picture: its original data URL, the reporter's strokes, and the URL sent (with the marks drawn in).
+    function picture(url) { return { orig: url, url: url, strokes: [], img: null }; }
+    var shot = shotUrl ? picture(shotUrl) : null;
+    var shotMarked = [];   // the elements under the screenshot's marks (context.marked)
+    var attached = [];     // pictures
     overlay = document.createElement('div');
     overlay.className = 'feedback-dialog' + (CFG.themed ? '' : ' feedback-dialog--plain');
     overlay.setAttribute('role', 'dialog');
@@ -675,7 +916,8 @@ var FeedbackReport = (function () {
       '<div class="feedback-dialog__shots">' +
       (shot
         ? '<figure class="feedback-dialog__shot" data-help="feedback.screenshot">' +
-          '<button type="button" class="feedback-dialog__thumb js-fb-enlarge" aria-label="Show the screenshot larger"><img alt="Screenshot of the screen" src="' + shot + '"></button>' +
+          '<button type="button" class="feedback-dialog__thumb" data-fb-pic="shot" aria-label="Mark the screenshot" data-help="feedback.mark">' +
+          '<img class="js-fb-shot" alt="Screenshot of the screen" src="' + shot.url + '">' + PEN_SVG + '</button>' +
           '<figcaption><label class="feedback-dialog__tick"><input type="checkbox" name="includeShot" checked> Include screenshot</label></figcaption></figure>'
         : '<p class="' + UI.hint + ' feedback-dialog__noshot">' + esc(shotError ? 'Couldn\'t capture the screen. You can attach a picture.' : 'No screenshot.') + '</p>') +
       '<div class="feedback-dialog__attached js-fb-attached"></div>' +
@@ -716,8 +958,10 @@ var FeedbackReport = (function () {
 
     function renderAttached() {
       var box = overlay.querySelector('.js-fb-attached');
-      box.innerHTML = attached.map(function (src, i) {
-        return '<figure class="feedback-dialog__shot"><img class="feedback-dialog__thumb" alt="Attached picture ' + (i + 1) + '" src="' + src + '">' +
+      box.innerHTML = attached.map(function (pic, i) {
+        return '<figure class="feedback-dialog__shot">' +
+          '<button type="button" class="feedback-dialog__thumb" data-fb-pic="' + i + '" aria-label="Mark attached picture ' + (i + 1) + '" data-help="feedback.mark">' +
+          '<img alt="Attached picture ' + (i + 1) + '" src="' + pic.url + '">' + PEN_SVG + '</button>' +
           '<figcaption><button type="button" class="' + UI.button + ' ' + UI.quiet + ' ' + UI.small + '" data-fb-remove="' + i + '">Remove</button></figcaption></figure>';
       }).join('');
       attachBtn.disabled = imageCount() >= MAX_IMAGES;
@@ -746,9 +990,32 @@ var FeedbackReport = (function () {
       });
     }
     overlay.addEventListener('mousedown', function (ev) { if (ev.target === overlay) close(); });
+    function markOne(pic) {
+      if (markView) return;
+      var loading = pic.img ? Promise.resolve(pic.img) : loadPicture(pic.orig);
+      loading.then(function (img) {
+        pic.img = img;
+        return openMarkView(img, pic.strokes).then(function (strokes) {
+          if (!overlay) return;
+          pic.strokes = strokes;
+          pic.url = strokes.length ? flatten(img, strokes, markColor(overlay)) : pic.orig;
+          if (pic === shot) {
+            shotMarked = elementsUnder(strokes, img, ctx.view);
+            overlay.querySelector('.js-fb-shot').src = pic.url;
+          } else {
+            renderAttached();
+          }
+        });
+      }).catch(function (err) { showError(err.message); });
+    }
+
     overlay.addEventListener('click', function (ev) {
-      var big = ev.target.closest('.js-fb-enlarge');
-      if (big) big.classList.toggle('is-large');
+      var thumb = ev.target.closest('[data-fb-pic]');
+      if (thumb) {
+        var which = thumb.getAttribute('data-fb-pic');
+        var pic = which === 'shot' ? shot : attached[Number(which)];
+        if (pic) markOne(pic);
+      }
       var rm = ev.target.closest('[data-fb-remove]');
       if (rm) {
         attached.splice(Number(rm.getAttribute('data-fb-remove')), 1);
@@ -762,7 +1029,7 @@ var FeedbackReport = (function () {
       if (!files.length) return;
       showError('');
       var work = files.reduce(function (p, f) {
-        return p.then(function () { return compressFile(f).then(function (u) { attached.push(u); }); });
+        return p.then(function () { return compressFile(f).then(function (u) { attached.push(picture(u)); }); });
       }, Promise.resolve());
       if (window.WorkingIndicator) work = WorkingIndicator.withWorking(work, 'Preparing the picture…');
       work.catch(function (err) { showError(err.message); }).then(renderAttached);
@@ -779,9 +1046,12 @@ var FeedbackReport = (function () {
       }
       showError('');
       var images = [];
-      if (shot && form.elements.includeShot.checked) images.push(shot);
-      images = images.concat(attached).slice(0, MAX_IMAGES).map(function (u) { return { base64: u, mimeType: 'image/jpeg' }; });
+      var withShot = !!(shot && form.elements.includeShot.checked);
+      if (withShot) images.push(shot.url);
+      images = images.concat(attached.map(function (pic) { return pic.url; })).slice(0, MAX_IMAGES)
+        .map(function (u) { return { base64: u, mimeType: 'image/jpeg' }; });
       var context = Object.assign({}, ctx.basics);
+      if (withShot && shotMarked.length) context.marked = shotMarked.slice(0, MAX_MARKED);
       if (form.elements.includeFields && form.elements.includeFields.checked) context.fields = ctx.fields;
       var payload = {
         kind: form.elements.kind.value,
@@ -828,7 +1098,7 @@ var FeedbackReport = (function () {
     // keeps the browser busy. The button is left out of the screenshot.
     setBusyLook(true);
     afterPaint(function () {
-      var work = captureScreen().then(function (shot) { return { shot: shot }; }, function (err) {
+      var work = captureScreen().then(function (shot) { return { shot: shot.url, view: shot.view }; }, function (err) {
         if (window.console) console.warn('Feedback screenshot failed', err);
         return { shot: '', error: err };
       });
@@ -836,6 +1106,7 @@ var FeedbackReport = (function () {
       work.then(function (r) {
         busy = false;
         setBusyLook(false);
+        ctx.view = r.view || null;
         openReport(ctx, r.shot, r.error);
       });
     });
@@ -892,6 +1163,12 @@ var FeedbackReport = (function () {
     open: function () { start(); },
     /** A page adds state that isn't in the URL: fn() returns a small object, sent as context.page. */
     addContext: function (fn) { if (typeof fn === 'function') extraContext.push(fn); },
+    /** Draw marks on a picture (data URL or URL), opts.color for the pen: resolves to the marked JPEG data URL, or null if none. */
+    markPicture: markPicture,
+    /** A picture file shrunk to a JPEG data URL of about 100 KB, as attached pictures are (the Reports page adds pictures with it). */
+    compressPicture: compressFile,
+    /** Pictures a report may hold. */
+    maxImages: MAX_IMAGES,
     refresh: refresh
   };
 })();

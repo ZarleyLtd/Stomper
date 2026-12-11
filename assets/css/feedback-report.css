@@ -4,7 +4,8 @@
  * Themed through the custom properties below; the app's own stylesheet sets them. An app that maps the
  * dialog onto its own classes (FeedbackReportConfig.ui) uses its own look; otherwise the dialog gets
  * .feedback-dialog--plain and the default look at the end of this file.
- * Stacking: above app dialogs (about 1000), below a working indicator (1200) and help (2300+).
+ * Stacking: above app dialogs (about 1000), below a working indicator (1200) and help (2300+); the
+ * mark view (drawing on a picture) sits just above the report dialog.
  */
 
 .feedback-fab {
@@ -89,12 +90,19 @@ body.feedback-open .feedback-fab { display: none; }
 .feedback-dialog__shots { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 0.4rem; }
 .feedback-dialog__attached { display: contents; }
 .feedback-dialog__shot { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 0; }
-.feedback-dialog__thumb { display: block; padding: 0; border: 1px solid rgba(0, 0, 0, 0.2); border-radius: 6px; background: none; overflow: hidden; }
-button.feedback-dialog__thumb { cursor: zoom-in; }
-.feedback-dialog__thumb img,
-img.feedback-dialog__thumb { display: block; width: auto; max-width: 100%; max-height: 140px; }
-.feedback-dialog__thumb.is-large { cursor: zoom-out; }
-.feedback-dialog__thumb.is-large img { max-height: 70vh; }
+.feedback-dialog__thumb { position: relative; display: block; padding: 0; border: 1px solid rgba(0, 0, 0, 0.2); border-radius: 6px; background: none; overflow: hidden; cursor: pointer; }
+.feedback-dialog__thumb img { display: block; width: auto; max-width: 100%; max-height: 140px; }
+/* The pen in a thumbnail's corner: tap to draw marks on the picture. */
+.feedback-dialog__pen {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  padding: 3px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.6);
+  color: var(--feedback-mark, #e11d48);
+}
+.feedback-dialog__pen path { fill: currentColor; stroke: #fff; stroke-width: 1.2; }
 .feedback-dialog__noshot { margin: 0 0 0.4rem; }
 
 .feedback-dialog__tick { display: flex; align-items: center; gap: 0.5em; margin: 0.35rem 0; cursor: pointer; }
@@ -170,6 +178,59 @@ img.feedback-dialog__thumb { display: block; width: auto; max-width: 100%; max-h
 .feedback-dialog--plain .feedback-dialog__btn--quiet { border-color: transparent; background: transparent; color: var(--feedback-accent); }
 .feedback-dialog--plain .feedback-dialog__btn--small { min-height: 2rem; padding: 0.25rem 0.7rem; font-size: 0.85rem; }
 
+/* ---------- mark view: draw on a picture (above the report dialog) ---------- */
+
+.feedback-mark {
+  position: fixed;
+  inset: 0;
+  z-index: var(--feedback-mark-z, 1160);
+  display: flex;
+  flex-direction: column;
+  background: #111;
+  color: #fff;
+  font: inherit;
+}
+.feedback-mark__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 10px;
+}
+.feedback-mark__hint { flex: 1 1 100%; font-size: 0.9rem; }
+.feedback-mark__btn {
+  min-height: 2.25rem;
+  padding: 0.3rem 0.9rem;
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  border-radius: 6px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.feedback-mark__btn:disabled { opacity: 0.4; cursor: default; }
+.feedback-mark__btn--done { margin-left: auto; border-color: #fff; background: #fff; color: #111; }
+.feedback-mark__stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 12px calc(12px + env(safe-area-inset-bottom, 0px));
+}
+.feedback-mark__canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  background: #fff;
+  touch-action: none;
+  cursor: crosshair;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.5);
+}
+
 @media print {
-  .feedback-fab, .feedback-dialog { display: none !important; }
+  .feedback-fab, .feedback-dialog, .feedback-mark { display: none !important; }
 }
