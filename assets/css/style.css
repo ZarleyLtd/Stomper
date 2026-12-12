@@ -72,7 +72,7 @@ button { font: inherit; color: inherit; }
   border-radius: 999px; color: var(--muted); }
 .search-results button.badge { border: 1px solid var(--accent); background: none; color: var(--accent); cursor: pointer; font-size: 22px; }
 .search-results .badge.done { color: var(--accent); }
-.song-list { list-style: none; margin: 0; padding: 6px; overflow-y: auto; flex: 1; }
+.song-list { list-style: none; margin: 0; padding: 6px; overflow-y: auto; flex: 1 1 auto; min-height: 0; }
 .song-list button { display: block; width: 100%; text-align: left; padding: 9px 10px; border: 0; border-radius: 8px;
   background: none; cursor: pointer; }
 .song-list button:hover, .song-list button:focus-visible { background: var(--cell); }
