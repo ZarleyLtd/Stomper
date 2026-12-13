@@ -75,7 +75,7 @@ function uuid(v: unknown, what: string) {
 }
 
 function validateHandle(handle: string) {
-  if (!HANDLE_RE.test(handle)) throw new ApiError("Handle must be 3 to 20 letters or digits, with no spaces.");
+  if (!HANDLE_RE.test(handle)) throw new ApiError("Nickname must be 3 to 20 letters or digits, with no spaces.");
 }
 function validatePassword(password: string) {
   if (password.length < 8) throw new ApiError("Password must be at least 8 characters.");
@@ -145,7 +145,7 @@ export async function register(sql: Sql, req: Request, b: Record<string, unknown
         for update`;
       if (!invite) throw new ApiError("Invite code is invalid, used, or expired", 403);
       const taken = await tx`select 1 from stomper.accounts where handle = ${handle}`;
-      if (taken.length) throw new ApiError("That handle is already taken");
+      if (taken.length) throw new ApiError("That nickname is already taken");
       const [account] = await tx`
         insert into stomper.accounts (handle, password_hash, is_admin, invite_id)
         values (${handle}, ${passwordHash}, ${flag(invite.is_admin)}, ${invite.id}::uuid)
@@ -155,21 +155,33 @@ export async function register(sql: Sql, req: Request, b: Record<string, unknown
       return { sessionToken: await issueSession(tx, String(account.id)), account: publicAccount(account) };
     });
   } catch (e) {
-    if ((e as { code?: string }).code === "23505") throw new ApiError("That handle is already taken");
+    if ((e as { code?: string }).code === "23505") throw new ApiError("That nickname is already taken");
     throw e;
   }
+}
+
+/** What an unused invite is for, so an invite link can say so before registering. No sign-in; rate-limited. */
+export async function previewInvite(sql: Sql, req: Request, b: Record<string, unknown>) {
+  limit("preview:" + clientIp(req), 20);
+  const code = normCode(b.inviteCode);
+  if (!code) throw new ApiError("Invite code is required");
+  const [invite] = await sql`
+    select is_admin, expires_at from stomper.invites
+    where code_hash = ${await sha256Hex(code)} and purpose = 'register' and used_at is null and expires_at > now()`;
+  if (!invite) throw new ApiError("This invite code is invalid, used, or expired. Ask an admin for a new one.", 404);
+  return { isAdmin: flag(invite.is_admin), expiresAt: invite.expires_at };
 }
 
 export async function connect(sql: Sql, req: Request, b: Record<string, unknown>) {
   limit("connect:" + clientIp(req));
   const handle = normHandle(b.handle);
   const password = String(b.password ?? "");
-  if (!handle || !password) throw new ApiError("Handle and password are required");
+  if (!handle || !password) throw new ApiError("Nickname and password are required");
   limit("connect-h:" + handle, 8);
   const [account] = await sql`
     select id, handle, password_hash, is_admin, disabled_at from stomper.accounts where handle = ${handle}`;
   if (!account || !bcrypt.compareSync(password, String(account.password_hash))) {
-    throw new ApiError("Handle or password is wrong", 403);
+    throw new ApiError("Nickname or password is wrong", 403);
   }
   if (account.disabled_at) throw new ApiError("This account has been disabled.", 403);
   return { sessionToken: await issueSession(sql, String(account.id)), account: publicAccount(account) };
@@ -180,10 +192,10 @@ export async function resetPassword(sql: Sql, req: Request, b: Record<string, un
   const handle = normHandle(b.handle);
   const code = normCode(b.resetCode);
   const password = String(b.newPassword ?? "");
-  if (!handle || !code) throw new ApiError("Handle and reset code are required");
+  if (!handle || !code) throw new ApiError("Nickname and reset code are required");
   validatePassword(password);
   const [account] = await sql`select id, disabled_at from stomper.accounts where handle = ${handle}`;
-  if (!account) throw new ApiError("Handle or reset code is wrong", 403);
+  if (!account) throw new ApiError("Nickname or reset code is wrong", 403);
   if (account.disabled_at) throw new ApiError("This account has been disabled.", 403);
   const codeHash = await sha256Hex(code);
   const passwordHash = bcrypt.hashSync(password, BCRYPT_COST);
@@ -193,7 +205,7 @@ export async function resetPassword(sql: Sql, req: Request, b: Record<string, un
       where account_id = ${account.id}::uuid and code_hash = ${codeHash} and purpose = 'reset'
         and used_at is null and expires_at > now()
       for update`;
-    if (!invite) throw new ApiError("Handle or reset code is wrong", 403);
+    if (!invite) throw new ApiError("Nickname or reset code is wrong", 403);
     await tx`update stomper.accounts set password_hash = ${passwordHash}, updated_at = now() where id = ${account.id}::uuid`;
     await tx`update stomper.invites set used_at = now() where id = ${invite.id}::uuid`;
     // A new password signs the account out everywhere.

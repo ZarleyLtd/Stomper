@@ -21,7 +21,11 @@ window.StomperHelpCatalog = {
     },
     'chrome.account': {
       title: 'Your account',
-      body: 'As a guest, this opens Connect so you can sign in with your handle and password. Once signed in (the icon turns amber), it opens your account: switch account, sign out, and for admins, invites and users.'
+      body: 'As a guest, this opens Connect so you can sign in with your nickname and password. Once signed in (the icon turns amber), it opens your account: switch account, sign out, and for admins, invites and users.'
+    },
+    'chrome.cancel': {
+      title: 'Cancel',
+      body: 'Closes this window without doing anything.'
     },
     'chrome.close': {
       title: 'Close',
@@ -182,12 +186,12 @@ window.StomperHelpCatalog = {
 
     // ------------------------------------------------------------ Connect, Register, Reset
     'connect.handle': {
-      title: 'Handle',
+      title: 'Nickname',
       body: 'The short name you registered with. It is not case sensitive.'
     },
     'connect.password': {
       title: 'Password',
-      body: 'The password for your handle. The same handle and password work on any device.'
+      body: 'The password for your nickname. The same nickname and password work on any device.'
     },
     'connect.submit': {
       title: 'Connect',
@@ -195,7 +199,7 @@ window.StomperHelpCatalog = {
     },
     'connect.toRegister': {
       title: 'Register',
-      body: 'For new users. You need a one-time invite code from an admin; then you choose your handle and password.'
+      body: 'For new users. You need a one-time invite code from an admin; then you choose your nickname and password. An invite link fills in the code for you.'
     },
     'connect.toReset': {
       title: 'Forgot password',
@@ -203,10 +207,10 @@ window.StomperHelpCatalog = {
     },
     'register.code': {
       title: 'Invite code',
-      body: 'The one-time code an admin gave you. It works once and expires; ask for a new one if it has run out.'
+      body: 'The one-time code an admin gave you. An invite link fills it in. It works once and expires; ask for a new one if it has run out.'
     },
     'register.handle': {
-      title: 'Choose a handle',
+      title: 'Choose a nickname',
       body: '3 to 20 letters or digits, no spaces. This is how you sign in, and how admins see you.'
     },
     'register.password': {
@@ -218,12 +222,12 @@ window.StomperHelpCatalog = {
       body: 'Creates your account, uses up the invite code and signs you in.'
     },
     'reset.handle': {
-      title: 'Handle',
-      body: 'The handle whose password you are resetting. It must match the one the reset code was issued for.'
+      title: 'Nickname',
+      body: 'The nickname whose password you are resetting. It must match the one the reset code was issued for. A reset link fills it in.'
     },
     'reset.code': {
       title: 'Reset code',
-      body: 'The one-time code an admin issued for your handle. It works once and expires.'
+      body: 'The one-time code an admin issued for your nickname. A reset link fills it in. It works once and expires.'
     },
     'reset.password': {
       title: 'New password',
@@ -231,17 +235,17 @@ window.StomperHelpCatalog = {
     },
     'reset.submit': {
       title: 'Update password',
-      body: 'Saves the new password and uses up the reset code.'
+      body: 'Saves the new password, uses up the reset code and connects you. Your other devices are signed out.'
     },
 
     // ------------------------------------------------------------ Account panel and admin
     'account.who': {
       title: 'Signed in as',
-      body: 'The handle you are connected with, and whether the account is a User or an Admin.'
+      body: 'The nickname you are connected with, and whether the account is a User or an Admin.'
     },
     'account.switch': {
       title: 'Switch account',
-      body: 'Opens Connect so you can sign in with a different handle on this device.'
+      body: 'Opens Connect so you can sign in with a different nickname on this device.'
     },
     'account.signOut': {
       title: 'Sign out',
@@ -257,15 +261,35 @@ window.StomperHelpCatalog = {
     },
     'admin.issue': {
       title: 'Issue code',
-      body: 'Creates a one-time invite code to give to someone so they can register. It is shown once below; it expires if unused.'
+      body: 'Creates a one-time invite code and shows it once, with a message and link to send the person so they can register. It expires after 30 days if unused.'
     },
-    'admin.issued': {
-      title: 'New code',
-      body: 'The code you just issued. Copy it now and send it to the person: it is not shown again, only listed as unused until it is used, revoked or expires.'
+    'code.box': {
+      title: 'The code',
+      body: 'The new one-time code, large enough to read aloud. It is shown only now: if it is lost, revoke it and make a new one.'
     },
-    'admin.issuedCopy': {
+    'code.share': {
+      title: 'Share',
+      body: 'Sends one message with everything the person needs: the link, the code, what to do and when it expires. Where there is no share menu, this copies the message to paste into a text or email.'
+    },
+    'code.copy': {
       title: 'Copy code',
-      body: 'Copies the new code so you can paste it into a message.'
+      body: 'Copies just the code, for when the person types it into the form themselves.'
+    },
+    'code.link': {
+      title: 'Link',
+      body: 'Opening this link opens Stomper with the form filled in: Register with the invite code, or Reset password with the nickname and reset code.'
+    },
+    'code.copyLink': {
+      title: 'Copy link',
+      body: 'Copies just the link.'
+    },
+    'code.done': {
+      title: 'Done',
+      body: 'Closes this window. The code stays listed under Unused codes until it is used, revoked or expires, but it is not shown again.'
+    },
+    'admin.resetConfirm': {
+      title: 'Make reset code',
+      body: 'Makes a one-time reset code for that account, valid for 24 hours, and shows it with a message and link to send them.'
     },
     'admin.queue': {
       title: 'Queued songs',
@@ -297,7 +321,7 @@ window.StomperHelpCatalog = {
     },
     'admin.resetCode': {
       title: 'Reset code',
-      body: 'Issues a one-time code that lets that person set a new password on the Reset password screen. Give it to them privately.'
+      body: 'Makes a one-time code that lets that person set a new password, after asking you first. You send them a message with a link that opens Reset password filled in. Send it privately.'
     },
 
     // ------------------------------------------------------------ feedback reports (report button and Reports)

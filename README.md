@@ -35,15 +35,15 @@ A bare-bones Chordify-style demo: a YouTube player, chords on a beat grid, synce
 
 ## User accounts
 
-Connect-style accounts (the shared `user-account` pattern): a handle and password that work on any device. Guests can still use the whole player.
+Connect-style accounts (the shared `jp-user-account` pattern): a nickname (`handle` in the code and API) and password that work on any device. Guests can still use the whole player.
 
-- **Profile button** (top right): **Connect** for a guest. When connected, it turns amber and opens the account panel (handle, User/Admin badge, Switch account, Sign out).
+- **Profile button** (top right): **Connect** for a guest. When connected, it turns amber and opens the account panel (nickname, User/Admin badge, Switch account, Sign out).
 - **Account types:** **User** or **Admin**. Admins see extra sections in the account panel:
-  - **Invite a new user:** issue a one-time invite code (valid 30 days) for a User or Admin account.
-  - **Users:** change any other account between User and Admin (not your own, so there is always an admin), and issue a one-time **Reset code** (valid 24 hours) for a forgotten password.
+  - **Invite a new user:** issue a one-time invite code (valid 30 days) for a User or Admin account. It is shown once in a code dialog: **Share invite** sends one message with the link (`index.html?invite=<code>`, which opens Register with the code filled in and says what the invite is for), the code and the steps; **Copy message** where there is no share sheet; **Copy code**; **Copy link**.
+  - **Users:** change any other account between User and Admin (not your own, so there is always an admin), and issue a one-time **Reset code** (valid 24 hours) for a forgotten password, after a confirm. The code dialog's **Share code** message links to `index.html?reset=<code>&handle=<nickname>`, which opens Reset password filled in; after **Update password** the person is connected and their other sessions end. If someone else is connected on the phone, both forms say so.
   - **Unused codes:** pending invite and reset codes, with Revoke.
 - **Favourites:** the star button (right of Simplify chords) marks the current song as a favourite for the connected user (`stomper.favourites`). The star in the Song Library header shows favourites only. Guests get a brief "Log in to use the Favourite function" from either star.
-- **Register:** Connect → "Register with an invite code" → code, handle (3–20 letters or digits), password.
+- **Register:** Connect → "Register with an invite code" → code, nickname (3–20 letters or digits), password.
 - **First admin:** issue an admin invite from the PC with the write key, then register with it in the app:
   ```
   analyzer\.venv\Scripts\python.exe analyzer\stomper_api.py invite --admin --label "Me"

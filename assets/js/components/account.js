@@ -1,7 +1,9 @@
-/* User accounts (Connect-style): handle + password on any device, one-time invite codes to register,
-   admin-issued reset codes for forgotten passwords. Accounts are regular users or admins; admins can
-   issue invite and reset codes and change other accounts' type. Guests can use the whole player.
-   Session: token + account summary in localStorage, restored with whoAmI on load. */
+/* User accounts (Connect-style): nickname (the "handle" in code and API) + password on any device,
+   one-time invite codes to register, admin-issued reset codes for forgotten passwords. Accounts are
+   regular users or admins; admins can issue invite and reset codes and change other accounts' type.
+   Guests can use the whole player. Session: token + account summary in localStorage, restored with
+   whoAmI on load. A new code is shown once in the code dialog, with a Share message holding a link:
+   ?invite=<code> opens Register, ?reset=<code>&handle=<nickname> opens Reset password, filled in. */
 window.Account = (function () {
   const TOKEN_KEY = 'stomper:sessionToken';
   const ACCOUNT_KEY = 'stomper:account';
@@ -101,17 +103,56 @@ window.Account = (function () {
     (handle ? $('connectPassword') : $('connectHandle')).focus();
   }
 
-  function openRegister() {
-    setMsg('registerMsg', '');
-    $('registerDlg').showModal();
-    $('registerCode').focus();
+  /** Never switch accounts silently: say so when someone else is connected on this device. */
+  function connectedNotice(id, doing) {
+    const a = isSignedIn() ? account() : null;
+    setMsg(id, a ? `You are connected as ${a.handle} on this device; ${doing}.` : '');
   }
 
-  function openReset(handle) {
+  /** code: from an invite link. Fills it in, previews what the invite is for, focuses the next empty field. */
+  function openRegister(code) {
+    setMsg('registerMsg', '');
+    connectedNotice('registerNotice', 'registering connects you with the new account instead');
+    if (code) $('registerCode').value = code;
+    if (!$('registerDlg').open) $('registerDlg').showModal();
+    (code ? $('registerHandle') : $('registerCode')).focus();
+    if (code) previewInvite(code);
+  }
+
+  async function previewInvite(code) {
+    try {
+      const r = await window.StomperApi.post('previewInvite', { inviteCode: code });
+      setMsg('registerMsg', `This invite is for ${r.isAdmin ? 'an Admin' : 'a User'} account. It works until ${fmtWhen(r.expiresAt)}.`, 'ok');
+    } catch (err) {
+      // Only a bad code is worth saying; offline (or an older server), Register still works.
+      if (err.status === 404 || err.status === 429) setMsg('registerMsg', err.message, 'err');
+    }
+  }
+
+  /** code: from a reset link, with the nickname; then only the new password is left to type. */
+  function openReset(handle, code) {
     setMsg('resetMsg', '');
+    const me = isSignedIn() ? account() : null;
+    if (me && handle && me.handle === handle.toLowerCase()) setMsg('resetNotice', '');
+    else connectedNotice('resetNotice', `resetting connects you as ${handle || 'that nickname'} instead`);
     if (handle) $('resetHandle').value = handle;
-    $('resetDlg').showModal();
-    (handle ? $('resetCode') : $('resetHandle')).focus();
+    if (code) $('resetCode').value = code;
+    if (!$('resetDlg').open) $('resetDlg').showModal();
+    (!handle ? $('resetHandle') : !code ? $('resetCode') : $('resetPassword')).focus();
+  }
+
+  /** Invite and reset links: take the code out of the address, then open the form filled in. */
+  function openCodeFromLink() {
+    let url;
+    try { url = new URL(location.href); } catch { return; }
+    const invite = (url.searchParams.get('invite') || '').trim();
+    const reset = (url.searchParams.get('reset') || '').trim();
+    const handle = (url.searchParams.get('handle') || '').trim();
+    if (!invite && !reset) return;
+    for (const k of ['invite', 'reset', 'handle']) url.searchParams.delete(k);
+    try { history.replaceState(null, '', url.pathname + url.search + url.hash); } catch { /* ignore */ }
+    if (reset) openReset(handle, reset);
+    else openRegister(invite);
   }
 
   function openAccount() {
@@ -120,7 +161,6 @@ window.Account = (function () {
     $('accountType').textContent = a.isAdmin ? 'Admin' : 'User';
     $('accountType').classList.toggle('admin', !!a.isAdmin);
     $('adminPanel').hidden = !a.isAdmin;
-    $('issuedCode').hidden = true;
     $('accountDlg').showModal();
     if (a.isAdmin) loadAdmin();
   }
@@ -146,6 +186,10 @@ window.Account = (function () {
       });
     }
     $('toRegister').addEventListener('click', () => { $('connectDlg').close(); openRegister(); });
+    for (const id of ['codeDlg', 'resetConfirmDlg']) {
+      const dlg = $(id);
+      dlg.addEventListener('click', (e) => { if (e.target === dlg || e.target.closest('[data-close]')) dlg.close(); });
+    }
     $('toReset').addEventListener('click', () => { $('connectDlg').close(); openReset($('connectHandle').value.trim()); });
 
     onSubmit('connectForm', 'connectMsg', 'Checking…', async () => {
@@ -171,12 +215,18 @@ window.Account = (function () {
 
     onSubmit('resetForm', 'resetMsg', 'Updating…', async () => {
       const handle = $('resetHandle').value.trim();
-      await window.StomperApi.post('resetPassword', {
-        handle, resetCode: $('resetCode').value, newPassword: $('resetPassword').value,
-      });
+      const password = $('resetPassword').value;
+      await window.StomperApi.post('resetPassword', { handle, resetCode: $('resetCode').value, newPassword: password });
       $('resetCode').value = ''; $('resetPassword').value = '';
       $('resetDlg').close();
-      openConnect(handle, 'Password updated. Connect with your new password.');
+      // Connect straight away with the new password, as after Connect.
+      try {
+        const r = await window.StomperApi.post('connect', { handle, password });
+        store(r.sessionToken, r.account);
+        brief('Password updated. Connected as ' + r.account.handle, $('accountBtn'));
+      } catch {
+        openConnect(handle, 'Password updated. Connect with your new password.');
+      }
     });
 
     $('signOutBtn').addEventListener('click', () => {
@@ -253,11 +303,74 @@ window.Account = (function () {
     }).join('') || '<li class="empty">No unused codes</li>';
   }
 
-  function showIssued(what, inv) {
-    $('issuedWhat').textContent = `${what} · one use · expires ${fmtWhen(inv.expiresAt)}`;
-    $('issuedValue').textContent = inv.code;
-    $('issuedCode').hidden = false;
-    $('issuedCode').scrollIntoView({ block: 'nearest' });
+  // ---------------------------------------------------------------- code dialog: share a new invite or reset code
+  const APP = 'Stomper';
+  const ABOUT = 'play-along chords, beats and lyrics for YouTube songs';
+  /** Links point at the player page, without the song or any other query. */
+  function codeLink(params) {
+    const url = new URL(location.pathname, location.origin);
+    for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+    return url.href;
+  }
+  // Button and link names must match the forms: Register, "Register with an invite code",
+  // "Forgot password", Update password.
+  const inviteMessage = (o) =>
+    `You're invited to ${o.what} on ${APP}, ${ABOUT}.\n\n` +
+    `1. Open this link: ${o.link}\n` +
+    '2. Choose a nickname and a password, then tap Register.\n\n' +
+    `If the invite code isn't filled in for you, tap Connect, then "Register with an invite code", and enter: ${o.code}\n\n` +
+    `The code works once, until ${fmtWhen(o.expiresAt)}.`;
+  const resetMessage = (o) =>
+    `Here is how to choose a new password for your ${APP} account, ${o.handle}.\n\n` +
+    `1. Open this link: ${o.link}\n` +
+    '2. Choose a new password, then tap Update password.\n\n' +
+    `If your nickname and the reset code aren't filled in for you, tap Connect, then "Forgot password", and enter your nickname (${o.handle}), this code and a new password: ${o.code}\n\n` +
+    `The code works once, until ${fmtWhen(o.expiresAt)}.`;
+
+  const canShare = () => !!(navigator.share && window.isSecureContext !== false);
+  async function copyText(text, btn, done) {
+    try { await navigator.clipboard.writeText(text); brief(done || 'Copied', btn); }
+    catch { brief('Select it and copy', btn); }
+  }
+  let codeMessage = '';
+
+  /** Shown once, right after the server makes the code. o: { title, intro, code, expiresAt, link, message, shareLabel } */
+  function showCode(o) {
+    $('codeHead').textContent = o.title;
+    $('codeIntro').textContent = o.intro;
+    $('codeBox').textContent = o.code;
+    $('codeShare').textContent = canShare() ? o.shareLabel : 'Copy message';
+    $('codeLink').value = o.link;
+    $('codeExpiry').textContent = `Works once, until ${fmtWhen(o.expiresAt)}. It is shown only now: if it is lost, make a new one.`;
+    codeMessage = o.message;
+    $('codeDlg').showModal();
+    $('codeShare').focus();
+  }
+
+  function wireCodeDialog() {
+    $('codeShare').addEventListener('click', (e) => {
+      const btn = e.currentTarget;
+      if (!canShare()) return copyText(codeMessage, btn, 'Message copied');
+      navigator.share({ text: codeMessage }).catch((err) => {
+        if (err && err.name === 'AbortError') return; // closed the share sheet
+        copyText(codeMessage, btn, 'Message copied');
+      });
+    });
+    $('codeCopy').addEventListener('click', (e) => copyText($('codeBox').textContent, e.currentTarget));
+    $('codeCopyLink').addEventListener('click', (e) => copyText($('codeLink').value, e.currentTarget));
+  }
+
+  async function makeResetCode(accountId, handle) {
+    const inv = await call('issueInvite', { purpose: 'reset', accountId });
+    const link = codeLink({ reset: inv.code, handle });
+    $('resetConfirmDlg').close();
+    showCode({
+      title: 'Reset code for ' + handle,
+      intro: `Send this to ${handle}. The link opens Reset password with their nickname and the code filled in.`,
+      code: inv.code, expiresAt: inv.expiresAt, link, shareLabel: 'Share code',
+      message: resetMessage({ handle, link, code: inv.code, expiresAt: inv.expiresAt }),
+    });
+    renderInvites((await call('listInvites')).invites);
   }
 
   function wireAdmin() {
@@ -269,17 +382,20 @@ window.Account = (function () {
       btn.disabled = true;
       try {
         const inv = await call('issueInvite', { purpose: 'register', isAdmin: admin, label });
-        showIssued(`${admin ? 'Admin' : 'User'} invite${label ? ' for ' + label : ''}`, inv);
+        const link = codeLink({ invite: inv.code });
+        showCode({
+          title: `${admin ? 'Admin' : 'User'} invite${label ? ' for ' + label : ''}`,
+          intro: 'Send this to the person. The link opens Register with the code filled in; they choose a nickname and password.',
+          code: inv.code, expiresAt: inv.expiresAt, link, shareLabel: 'Share invite',
+          message: inviteMessage({ what: admin ? 'create an admin account' : 'create an account', link, code: inv.code, expiresAt: inv.expiresAt }),
+        });
         $('inviteLabel').value = ''; $('inviteType').value = 'user';
         renderInvites((await call('listInvites')).invites);
       } catch (err) { brief(err.message || 'Could not issue a code', btn); }
       finally { btn.disabled = false; }
     });
 
-    $('issuedCopy').addEventListener('click', async (e) => {
-      try { await navigator.clipboard.writeText($('issuedValue').textContent); brief('Copied', e.currentTarget); }
-      catch { getSelection().selectAllChildren($('issuedValue')); }
-    });
+    wireCodeDialog();
 
     $('userList').addEventListener('change', async (e) => {
       const sel = e.target.closest('.type-select');
@@ -296,17 +412,30 @@ window.Account = (function () {
       } finally { sel.disabled = false; }
     });
 
-    $('userList').addEventListener('click', async (e) => {
+    // Reset code: ask first, then make it and show the code dialog.
+    let resetFor = null;
+    $('userList').addEventListener('click', (e) => {
       const btn = e.target.closest('.reset-code');
       if (!btn) return;
       const row = btn.closest('.acct-row');
-      btn.disabled = true;
+      resetFor = { id: row.dataset.id, handle: row.dataset.handle, btn };
+      $('resetConfirmText').textContent = `Make a reset code for ${resetFor.handle}? You send them a link that opens ` +
+        'Reset password with their nickname and the code filled in. Their old password keeps working until they ' +
+        'choose a new one, which signs them out on their other devices. The code works for 24 hours.';
+      $('resetConfirmDlg').showModal();
+    });
+    $('resetConfirmYes').addEventListener('click', async (e) => {
+      if (!resetFor) return;
+      const yes = e.currentTarget;
+      const { id, handle, btn } = resetFor;
+      yes.disabled = true;
       try {
-        const inv = await call('issueInvite', { purpose: 'reset', accountId: row.dataset.id });
-        showIssued('Reset code for ' + row.dataset.handle, inv);
-        renderInvites((await call('listInvites')).invites);
-      } catch (err) { brief(err.message || 'Could not issue a reset code', btn); }
-      finally { btn.disabled = false; }
+        await makeResetCode(id, handle);
+        $('resetConfirmDlg').close();
+      } catch (err) {
+        $('resetConfirmDlg').close();
+        brief(err.message || 'Could not issue a reset code', btn);
+      } finally { yes.disabled = false; resetFor = null; }
     });
 
     $('queueList').addEventListener('click', async (e) => {
@@ -338,6 +467,7 @@ window.Account = (function () {
     wireDialogs();
     refreshButton();
     restore();
+    openCodeFromLink();
   }
 
   return { init, token, account, isSignedIn, isAdmin, signOut, call, openConnect: () => openConnect(), EVENT };

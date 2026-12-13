@@ -211,11 +211,14 @@ button { font: inherit; color: inherit; }
   font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--accent); }
 .invite-form { display: flex; gap: 6px; flex-wrap: wrap; }
 .invite-form input { flex: 1 1 160px; }
-.issued { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px dashed var(--accent);
-  border-radius: 10px; }
-.issued-what { font-size: 13px; color: var(--muted); }
-.issued-row { display: flex; align-items: center; gap: 8px; }
-.issued-code { flex: 1; font-size: 22px; font-weight: 700; letter-spacing: .12em; user-select: all; }
+/* code dialog: a new invite or reset code, shown once */
+.code-box { padding: 14px 10px; border: 1px dashed var(--accent); border-radius: 10px; text-align: center;
+  font: 700 28px/1.2 ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .14em; user-select: all;
+  overflow-wrap: anywhere; }
+.copy-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.copy-row .dlg-input { flex: 1 1 160px; min-width: 0; }
+.code-link { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.code-link .dlg-input { color: var(--text); font-size: 13px; }
 .acct-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .acct-list .empty { color: var(--muted); font-size: 14px; }
 .acct-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--cell); }

@@ -99,7 +99,7 @@
           <button class="pill dlg-close" type="button" data-close data-help="chrome.close" aria-label="Close">✕</button>
         </div>
         <div class="dlg-body">
-          <label data-help="connect.handle">Handle <input id="connectHandle" class="dlg-input" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+          <label data-help="connect.handle">Nickname <input id="connectHandle" class="dlg-input" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
           <label data-help="connect.password">Password <input id="connectPassword" class="dlg-input" type="password" autocomplete="current-password" required></label>
           <p id="connectMsg" class="acct-msg" hidden></p>
           <button class="pill accent acct-submit" type="submit" data-help="connect.submit">Connect</button>
@@ -119,9 +119,10 @@
           <button class="pill dlg-close" type="button" data-close data-help="chrome.close" aria-label="Close">✕</button>
         </div>
         <div class="dlg-body">
-          <p class="acct-note">An admin gives you a one-time invite code. Then choose a handle and password.</p>
+          <p class="acct-note">An admin gives you a one-time invite code. Then choose a nickname and password.</p>
+          <p id="registerNotice" class="acct-msg" hidden></p>
           <label data-help="register.code">Invite code <input id="registerCode" class="dlg-input" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required></label>
-          <label data-help="register.handle">Handle <input id="registerHandle" class="dlg-input" autocomplete="username" autocapitalize="none" spellcheck="false"
+          <label data-help="register.handle">Nickname <input id="registerHandle" class="dlg-input" autocomplete="username" autocapitalize="none" spellcheck="false"
             required pattern="[A-Za-z0-9]{3,20}" title="3 to 20 letters or digits, no spaces"></label>
           <label data-help="register.password">Password <input id="registerPassword" class="dlg-input" type="password" autocomplete="new-password" required minlength="8"></label>
           <label data-help="register.password">Confirm password <input id="registerPassword2" class="dlg-input" type="password" autocomplete="new-password" required minlength="8"></label>
@@ -140,7 +141,8 @@
         </div>
         <div class="dlg-body">
           <p class="acct-note">Ask an admin for a one-time reset code, then choose a new password.</p>
-          <label data-help="reset.handle">Handle <input id="resetHandle" class="dlg-input" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+          <p id="resetNotice" class="acct-msg" hidden></p>
+          <label data-help="reset.handle">Nickname <input id="resetHandle" class="dlg-input" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
           <label data-help="reset.code">Reset code <input id="resetCode" class="dlg-input" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required></label>
           <label data-help="reset.password">New password <input id="resetPassword" class="dlg-input" type="password" autocomplete="new-password" required minlength="8"></label>
           <p id="resetMsg" class="acct-msg" hidden></p>
@@ -179,19 +181,52 @@
             </select>
             <button class="pill accent" type="submit" data-help="admin.issue">Issue code</button>
           </form>
-          <div id="issuedCode" class="issued" data-help="admin.issued" hidden>
-            <span id="issuedWhat" class="issued-what"></span>
-            <div class="issued-row">
-              <code id="issuedValue" class="issued-code"></code>
-              <button id="issuedCopy" class="pill" data-help="admin.issuedCopy" type="button">Copy</button>
-            </div>
-          </div>
 
           <h3 class="acct-section">Unused codes</h3>
           <ul id="inviteList" class="acct-list" data-help="admin.invites"></ul>
 
           <h3 class="acct-section">Users</h3>
           <ul id="userList" class="acct-list" data-help="admin.users"></ul>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- A new invite or reset code, shown once: share one message that holds the link, the code and the steps -->
+    <dialog id="codeDlg" class="dlg dlg-small" aria-labelledby="codeHead">
+      <div class="dlg-head">
+        <h2 id="codeHead">Invite</h2>
+        <button class="pill help-btn" type="button" data-help-toggle aria-pressed="false" aria-label="Help: tap, then tap a control" title="Help">?</button>
+        <button class="pill dlg-close" type="button" data-close data-help="chrome.close" aria-label="Close">✕</button>
+      </div>
+      <div class="dlg-body">
+        <p id="codeIntro" class="acct-note"></p>
+        <div id="codeBox" class="code-box" data-help="code.box"></div>
+        <div class="copy-row">
+          <button id="codeShare" class="pill accent" type="button" data-help="code.share">Share invite</button>
+          <button id="codeCopy" class="pill" type="button" data-help="code.copy">Copy code</button>
+        </div>
+        <label class="code-link" data-help="code.link">Link (fills in the code):
+          <span class="copy-row">
+            <input id="codeLink" class="dlg-input" readonly aria-label="Link">
+            <button id="codeCopyLink" class="pill" type="button" data-help="code.copyLink">Copy link</button>
+          </span>
+        </label>
+        <p id="codeExpiry" class="acct-note"></p>
+        <button class="pill acct-submit" type="button" data-close data-help="code.done">Done</button>
+      </div>
+    </dialog>
+
+    <!-- Asks before making a reset code -->
+    <dialog id="resetConfirmDlg" class="dlg dlg-small" aria-labelledby="resetConfirmHead">
+      <div class="dlg-head">
+        <h2 id="resetConfirmHead">Reset code</h2>
+        <button class="pill dlg-close" type="button" data-close data-help="chrome.close" aria-label="Close">✕</button>
+      </div>
+      <div class="dlg-body">
+        <p id="resetConfirmText" class="acct-note"></p>
+        <div class="copy-row">
+          <button id="resetConfirmYes" class="pill accent" type="button" data-help="admin.resetConfirm">Make reset code</button>
+          <button class="pill" type="button" data-close data-help="chrome.cancel">Cancel</button>
         </div>
       </div>
     </dialog>

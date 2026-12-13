@@ -22,6 +22,7 @@
  *
  * User accounts (Connect-style, see accounts.ts). The browser POSTs a JSON string as text/plain:
  *   register { inviteCode, handle, password }  -> { sessionToken, account }
+ *   previewInvite { inviteCode }               -> { isAdmin, expiresAt } (no sign-in; rate-limited)
  *   connect  { handle, password }              -> { sessionToken, account }
  *   resetPassword { handle, resetCode, newPassword }
  *   whoAmI / signOut { token }
@@ -154,6 +155,7 @@ Deno.serve(async (req) => {
       const sql = db();
       switch (b.action) {
         case "register": return json(await accounts.register(sql, req, b));
+        case "previewInvite": return json(await accounts.previewInvite(sql, req, b));
         case "connect": return json(await accounts.connect(sql, req, b));
         case "resetPassword": return json(await accounts.resetPassword(sql, req, b));
         case "signOut": return json(await accounts.signOut(sql, b.token));
