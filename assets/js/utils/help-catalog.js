@@ -82,8 +82,8 @@ window.StomperHelpCatalog = {
       body: 'If the tempo, time signature or bar lines look wrong, tap along to help the analyser. Opens a panel where you tap the beat and pick the time signature while the song plays; Send queues the song to be analysed again with your taps. Needs you to be logged in. Tap again to close the panel.'
     },
     'player.tapPanel': {
-      title: 'Tap along',
-      body: 'Play the song and tap along for at least 8 bars, then Send. The analyser uses your taps to choose the right speed and where the bars start; it still places the exact beats from the audio, so small timing slips do not matter.'
+      title: 'Fix the beat (experimental)',
+      body: 'Only needed for the rare song where the analyser gets the beat or the bars wrong. Play the song and tap along for at least 8 bars, then Send. The analyser uses your taps to choose the right speed and where the bars start; it still places the exact beats from the audio, so small timing slips do not matter.'
     },
     'player.tapSig': {
       title: 'Time signature',

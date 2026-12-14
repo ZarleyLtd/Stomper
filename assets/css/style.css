@@ -148,6 +148,9 @@ button { font: inherit; color: inherit; }
 
 /* tap hint: tap along to the song to correct the beat grid */
 .tap-panel { margin: 0 12px 8px; padding: 8px 10px 10px; border: 1px solid var(--accent); border-radius: 10px; }
+.tap-title { margin: 0 0 2px; font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--accent); }
+.tap-title .pending-tag { letter-spacing: 0; text-transform: none; }
+.tap-why { margin: 0 0 6px; font-size: 13px; }
 .tap-howto { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
 .tap-howto b { color: inherit; }
 .tap-sigs { display: flex; gap: 6px; margin-bottom: 8px; }

@@ -315,7 +315,9 @@
           </button>
         </div>
       </div>
-      <div id="tapPanel" class="tap-panel" data-help="player.tapPanel" hidden>
+      <div id="tapPanel" class="tap-panel" data-help="player.tapPanel" role="group" aria-labelledby="tapTitle" hidden>
+        <h3 id="tapTitle" class="tap-title">Fix the beat <span class="pending-tag">Experimental</span></h3>
+        <p class="tap-why">For the rare song where the analyser gets the beat or the bars wrong. Your taps are sent so it can try again.</p>
         <p class="tap-howto">Play the song and tap <b>Beat</b> on every beat you count (in 6/8 that's two a bar),
           or <b>1</b> instead on the first beat of each bar. Pick the time signature, and pick again where it changes.</p>
         <div class="tap-sigs" role="group" aria-label="Time signature" data-help="player.tapSig">
