@@ -187,9 +187,10 @@ SLASH_NEAR_TOP = 0.7     # ... and at least this fraction of the loudest bass no
                          # the previous chord's bass still ringing, e.g. F under the C/E of a walk-down)
 
 
-def detect_bass(wav: Path, beats: np.ndarray, chords: list[str]) -> list[int]:
-    """Per beat: the bass pitch class (0-11) when the chord is clearly an inversion
-    (bass = another chord tone, e.g. C/E), else -1. The chord model itself has no bass notes."""
+def audio_features(wav: Path) -> dict:
+    """What the bass and chord-timing checks hear, in ~12 ms frames, tuned to the recording:
+    pcs = energy of each pitch class (0-11) in the bass register (E1..E3), chroma = all registers,
+    times = each frame's time (s)."""
     import librosa
     y, sr = librosa.load(str(wav), sr=22050, mono=True)
     tuning = librosa.estimate_tuning(y=y, sr=sr)
@@ -199,7 +200,16 @@ def detect_bass(wav: Path, beats: np.ndarray, chords: list[str]) -> list[int]:
     pcs = np.zeros((12, cqt.shape[1]))
     for k in range(cqt.shape[0]):
         pcs[(4 + (k + 1) // 3) % 12] += cqt[k]
-    times = librosa.frames_to_time(np.arange(cqt.shape[1]), sr=sr, hop_length=hop)
+    chroma = librosa.feature.chroma_cqt(y=y, sr=sr, hop_length=hop, tuning=tuning)
+    n = min(pcs.shape[1], chroma.shape[1])  # the two can differ by a frame
+    return {"pcs": pcs[:, :n], "chroma": chroma[:, :n],
+            "times": librosa.frames_to_time(np.arange(n), sr=sr, hop_length=hop)}
+
+
+def detect_bass(feats: dict, beats: np.ndarray, chords: list[str]) -> list[int]:
+    """Per beat: the bass pitch class (0-11) when the chord is clearly an inversion
+    (bass = another chord tone, e.g. C/E), else -1. The chord model itself has no bass notes."""
+    pcs, times = feats["pcs"], feats["times"]
     out = []
     for i, b in enumerate(beats):
         nxt = beats[i + 1] if i + 1 < len(beats) else b + 0.5
@@ -220,6 +230,114 @@ def detect_bass(wav: Path, beats: np.ndarray, chords: list[str]) -> list[int]:
         else:
             out.append(-1)
     return out
+
+
+# Chord timing. The chord model's change points are imprecise: a change on the beat is often
+# reported a third to two thirds of the way into it, and chords_per_beat then shows it a beat
+# late; a change on the "and" (half a beat early, e.g. the walk-up into B in Dock of the Bay)
+# lands on either beat by chance. Only changes the model puts in the middle of a beat are
+# reconsidered, using when the new chord's root enters the bass, else the song's own repeats.
+# Tried on 40 cached 4/4 songs: ~1% of beats move. 4/4 only (the strong-beat logic assumes it).
+TIMING_LO, TIMING_HI = 0.3, 0.8  # a change this far into a beat (fraction) is a close call
+TIMING_BASS_OVER = 1.5           # new root at least this much louder than the old one in the bass
+REPEAT_LO, REPEAT_HI = 0.40, 0.65  # the repeats only settle near-50/50 calls
+REPEAT_MIN = 3                   # ... towards a bar pattern the song has at least this often
+
+
+def _chord_fit(feats: dict, t0: float, t1: float, name: str) -> float:
+    """How well a chord's notes match what sounds between t0 and t1 (cosine, 0..1)."""
+    m = re.match(r"^([A-G]#?)(.*)$", name)
+    if not m or m.group(2) not in TONES:
+        return 0.0
+    sel = (feats["times"] >= t0) & (feats["times"] < t1)
+    if not sel.any():
+        return 0.0
+    v = feats["chroma"][:, sel].mean(axis=1)
+    t = np.zeros(12)
+    t[[(PITCH[m.group(1)] + iv) % 12 for iv in TONES[m.group(2)]]] = 1
+    return float(v @ t / (np.linalg.norm(v) * np.linalg.norm(t) + 1e-9))
+
+
+def chord_timing(beats: np.ndarray, downbeats: list[int], chords: list[str], segs, feats: dict,
+                 time_sig: str) -> tuple[list[str], dict]:
+    """Move close-call chord changes onto the right beat. Returns (chords, how many moved by each rule).
+    1. Bass, earlier: the new root starts in the bass right on the beat (and wasn't there just
+       before it), so the chord starts on that beat, not the next.
+    2. Bass, later: the change is on the "and" before a strong beat (1 or 3): the new root isn't in
+       the bass at the beat and the new chord's notes aren't there before the "and", but the root
+       comes in during the second half of the beat. It counts from the next (strong) beat.
+    3. Repeats, earlier: no bass evidence, a near-50/50 call, and starting the chord a beat earlier
+       (on beat 1 or 3) turns a one-off bar into a pattern the song plays at least REPEAT_MIN times."""
+    out = list(chords)
+    counts = {"bass earlier": 0, "bass later": 0, "repeats": 0}
+    if time_sig != "4/4" or len(beats) < 8:
+        return out, counts
+    pcs, times = feats["pcs"], feats["times"]
+    pos, bar_of = {}, {}
+    for k, d in enumerate(downbeats):
+        e = downbeats[k + 1] if k + 1 < len(downbeats) else len(beats)
+        for i in range(d, e):
+            pos[i], bar_of[i] = i - d, (d, e)
+
+    def strong(i: int) -> bool:
+        return pos.get(i) in (0, 2)
+
+    def bass(j: int, a: float, b: float) -> np.ndarray:  # bass energy over part (a..b) of beat j
+        st = beats[j + 1] - beats[j]
+        sel = (times >= beats[j] + a * st) & (times < beats[j] + b * st)
+        return pcs[:, sel].mean(axis=1) if sel.any() else np.zeros(12)
+
+    def root(name: str) -> int | None:
+        m = re.match(r"^([A-G]#?)", name)
+        return PITCH[m.group(1)] if m else None
+
+    def changes():  # (beat the model's change falls in, fraction into it, new chord)
+        for s0, _, lab in segs[1:]:
+            j = int(np.searchsorted(beats, s0)) - 1
+            if 2 <= j < len(beats) - 2:
+                yield j, (s0 - beats[j]) / (beats[j + 1] - beats[j]), display_name(lab)
+
+    locked = set()
+    for j, f, new in changes():
+        if not (TIMING_LO <= f < TIMING_HI) or out[j + 1] != new:
+            continue
+        if out[j] != new and out[j] != out[j - 1]:
+            continue  # the beat must still show the chord before the change
+        old = out[j] if out[j] != new else out[j - 1]
+        rn, ro = root(new), root(old)
+        if "N" in (new, old) or rn is None or ro is None or rn == ro:
+            continue
+        start, early, before = bass(j, 0, 0.25), bass(j, 0, 0.4), bass(j - 1, 0.75, 1.0)
+        st = beats[j + 1] - beats[j]
+        if (out[j] != new and int(start.argmax()) == rn and early[rn] >= TIMING_BASS_OVER * early[ro]
+                and int(before.argmax()) != rn):
+            out[j] = new
+            counts["bass earlier"] += 1
+            locked.add(j)
+        elif (out[j] == new and not strong(j) and strong(j + 1) and int(start.argmax()) != rn
+              and _chord_fit(feats, beats[j], beats[j] + 0.4 * st, new)
+              < _chord_fit(feats, beats[j], beats[j] + 0.4 * st, old)
+              and (int(bass(j, 0.5, 1.0).argmax()) == rn or int(bass(j + 1, 0, 0.25).argmax()) == rn)):
+            out[j] = old
+            counts["bass later"] += 1
+            locked.add(j)
+
+    bars = {}
+    for k in range(len(downbeats) - 1):
+        key = tuple(out[downbeats[k]:downbeats[k + 1]])
+        bars[key] = bars.get(key, 0) + 1
+    for j, f, new in changes():
+        if not (REPEAT_LO <= f < REPEAT_HI) or j in locked or j not in bar_of or not strong(j):
+            continue
+        if out[j + 1] != new or out[j] == new or "N" in (new, out[j]):
+            continue
+        d, e = bar_of[j]
+        alt = out[d:e]
+        alt[j - d] = new
+        if bars.get(tuple(out[d:e]), 0) <= 1 and bars.get(tuple(alt), 0) >= REPEAT_MIN:
+            out[j] = new
+            counts["repeats"] += 1
+    return out, counts
 
 
 def audible_span(wav: Path) -> tuple[float, float]:
@@ -783,8 +901,13 @@ def analyse(arg: str, title: str | None = None, artist_name: str | None = None, 
         parts = " | ".join(f"{s['timeSig']} {s['bpm']} bpm from {beats[s['beat']]:.0f}s" for s in check["sections"])
         print(f"[{vid}] {len(beats)} beats, {len(down_idx)} bars (music {raw['start']:.1f}-{raw['end']:.1f}s); "
               f"{parts}{' (tap hint used)' if hint else ''}; doubts: {doubts}")
-        print(f"[{vid}] detecting bass notes ...")
-        bass = detect_bass(wav, beats, chords)
+        print(f"[{vid}] timing chord changes and detecting bass notes ...")
+        feats = audio_features(wav)
+        all_44 = all(s["timeSig"] == "4/4" for s in check["sections"])
+        chords, moved = chord_timing(beats, down_idx, chords, raw["segs"], feats, "4/4" if all_44 else "other")
+        print(f"[{vid}] chord changes moved: " + (", ".join(f"{n} by {k}" for k, n in moved.items() if n) or "none")
+              + ("" if all_44 else " (not 4/4: left as detected)"))
+        bass = detect_bass(feats, beats, chords)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -807,7 +930,7 @@ def analyse(arg: str, title: str | None = None, artist_name: str | None = None, 
         # Lyrics are not stored (the repo is public); the page fetches them live from LRCLIB.
         "lyricsFound": bool(lyr),
         "analysedAt": time.strftime("%Y-%m-%d %H:%M"),
-        "models": {"beats": "Beat This! final0", "chords": "BTC large-vocabulary", "bass": "bass-register CQT"},
+        "models": {"beats": "Beat This! final0", "chords": "BTC large-vocabulary + bass/repeat timing", "bass": "bass-register CQT"},
     }
     if to_file:
         SONGS_DIR.mkdir(exist_ok=True)

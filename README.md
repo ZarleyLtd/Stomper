@@ -7,7 +7,7 @@ A bare-bones Chordify-style demo: a YouTube player, chords on a beat grid, synce
 - **Phone/web page** (`index.html`): static HTML, CSS and JS with no build step. It plays the song in the YouTube IFrame player and polls the playback time to highlight the current beat, chord and lyric line.
 - **Analyser** (`analyzer/analyze.py`, runs on the PC): downloads the audio once with yt-dlp into a temp folder, then runs:
   - **Beat This!** (JKU, ISMIR 2024) for beats and downbeats
-  - **BTC** (ISMIR 2019, large vocabulary) for chords, snapped to beats
+  - **BTC** (ISMIR 2019, large vocabulary) for chords, snapped to beats; close-call changes are put on the right beat using when the new chord's root enters the bass, or the song's own repeated bars (4/4 only; `chord_timing` in `analyze.py`)
 
   It then saves the song to the library and deletes the audio. Lyrics are **not** stored. The page fetches synced lyrics live from **LRCLIB**.
 - **Song library** (Supabase): songs live in the `stomper.songs` table on the shared CursorSites **Apps** project. The page reads them through the `stomper-api` Edge Function (`?action=list`, `?action=song&id=`), and the analyser writes through the same function with a write key. Adding a song is just adding data: no commit or push.
