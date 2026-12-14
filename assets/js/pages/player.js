@@ -710,7 +710,7 @@
       $('searchInput').value = ''; searchSeq++; searchHits = [];
       $('searchResults').hidden = true; $('searchResults').innerHTML = '';
       $('addDlg').showModal();
-      $('addInput').focus();
+      $('searchInput').focus();
     });
     $('addForm').addEventListener('submit', (e) => {
       e.preventDefault();

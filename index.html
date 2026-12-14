@@ -69,18 +69,11 @@
     </dialog>
 
     <dialog id="addDlg" class="dlg dlg-small" aria-labelledby="addHead">
-      <form id="addForm" class="add" method="dialog">
-        <div class="dlg-head">
-          <h2 id="addHead">Add New Song</h2>
-          <button class="pill help-btn" type="button" data-help-toggle aria-pressed="false" aria-label="Help: tap, then tap a control" title="Help">?</button>
-          <button class="pill dlg-close" type="button" data-close data-help="chrome.close" aria-label="Close">✕</button>
-        </div>
-        <div class="add-row">
-          <input id="addInput" class="dlg-input" data-help="add.link" type="url" inputmode="url" placeholder="Paste YouTube link" aria-label="YouTube link">
-          <button type="submit" data-help="add.go">Go</button>
-        </div>
-      </form>
-      <div class="add-or"><span>or</span></div>
+      <div class="dlg-head">
+        <h2 id="addHead">Add New Song</h2>
+        <button class="pill help-btn" type="button" data-help-toggle aria-pressed="false" aria-label="Help: tap, then tap a control" title="Help">?</button>
+        <button class="pill dlg-close" type="button" data-close data-help="chrome.close" aria-label="Close">✕</button>
+      </div>
       <form id="searchForm" class="add">
         <div class="add-row">
           <input id="searchInput" class="dlg-input" data-help="add.search" type="search" enterkeyhint="search" placeholder="Search YouTube for a song" aria-label="Search YouTube" autocomplete="off" maxlength="100">
@@ -88,6 +81,13 @@
         </div>
       </form>
       <ul id="searchResults" class="search-results" data-help="add.results" hidden></ul>
+      <div class="add-or"><span>or</span></div>
+      <form id="addForm" class="add" method="dialog">
+        <div class="add-row">
+          <input id="addInput" class="dlg-input" data-help="add.link" type="url" inputmode="url" placeholder="Paste YouTube link" aria-label="YouTube link">
+          <button type="submit" data-help="add.go">Go</button>
+        </div>
+      </form>
     </dialog>
 
     <!-- User accounts (Connect-style): connect, register with an invite, reset with a reset code, account panel -->
