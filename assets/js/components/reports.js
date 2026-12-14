@@ -208,9 +208,15 @@ window.Reports = (function () {
           duplicateOf: status === 'duplicate' ? $('reviewDup').value.trim() : null,
         });
       }
-      brief('Saved', btn);
-      await show(st.current.id);
-      if ($('reportsDlg').open) load(false);
+      // Done with this report: close it and show "Saved" on its row in the refreshed list.
+      $('reportDlg').close();
+      if ($('reportsDlg').open) {
+        await load(false);
+        const row = $('reportsList').querySelector(`[data-id="${CSS.escape(r.id)}"]`);
+        brief('Saved', row || $('reportsDlg').querySelector('.dlg-head'));
+      } else {
+        brief('Saved', $('accountBtn'));
+      }
     } catch (err) {
       msg.textContent = err.message || 'Could not save the report';
       msg.className = 'acct-msg err';

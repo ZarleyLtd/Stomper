@@ -423,7 +423,7 @@ window.StomperHelpCatalog = {
     },
     'reports.save': {
       title: 'Save',
-      body: 'Saves your changes to the report (kind, description, pictures) and, for admins, the status and the reply.'
+      body: 'Saves your changes to the report (kind, description, pictures) and, for admins, the status and the reply, then closes it and goes back to the Reports list.'
     },
     'reports.edit': {
       title: 'Bug or Idea, and the description',
