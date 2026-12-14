@@ -36,7 +36,9 @@
 
   /** Per-beat display shapes including slash bass notes (C/E) from bass[] (pitch class, -1 = none).
    *  Simplify: slash chords show the plain chord, and a one-beat passing slash chord on a weak
-   *  beat shows the previous chord instead (a walk-down F C/E C reads F F C). */
+   *  beat shows the previous chord instead (F C/E Dm reads F F Dm). Only when the chord itself
+   *  lasts one beat: when the next beat is the same chord, the slash chord starts it (Hurt's
+   *  C D/A D reads C D D, and F C/E C reads F C C). */
   function beatShapes(chords, bass, downbeats, capo, simple, keyTonic) {
     const down = new Set(downbeats || []);
     const key = keyTonic == null ? null : keyTonic - capo;
@@ -48,7 +50,8 @@
       if (b < 0 || base === 'N') { out.push(base); continue; }
       if (simple) {
         const sameSlash = (j) => slashAt(j) === b && chords[j] === chords[i];
-        const passing = i > 0 && !down.has(i) && !sameSlash(i - 1) && !sameSlash(i + 1) && out[i - 1] !== 'N';
+        const oneBeat = i + 1 >= chords.length || shapeFor(chords[i + 1], capo, simple, keyTonic) !== base;
+        const passing = i > 0 && !down.has(i) && oneBeat && !sameSlash(i - 1) && !sameSlash(i + 1) && out[i - 1] !== 'N';
         out.push(passing ? out[i - 1] : base);
       } else {
         out.push(base + '/' + format(b - capo, '', key));
