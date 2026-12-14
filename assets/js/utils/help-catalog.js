@@ -173,7 +173,11 @@ window.StomperHelpCatalog = {
     },
     'add.results': {
       title: 'Search results',
-      body: 'Tap a song to play it with lyrics. ✓ means Stomper already has its chords; ⏳ means it is queued for the analyzer.'
+      body: 'Tap a song to play it with lyrics. ✓ means Stomper already has its chords; the clock means it is queued for the analyzer.'
+    },
+    'add.queued': {
+      title: 'Queued for chords',
+      body: 'This song is waiting for the analyzer to work out its chords and beat. Nothing is running on your phone: you can play it with lyrics now and check back later for chords.'
     },
     'add.queue': {
       title: 'Add to Stomper',

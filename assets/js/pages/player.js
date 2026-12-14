@@ -530,7 +530,9 @@
     const badge = (h) => {
       const s = library.some((x) => x.id === h.id) ? 'analysed' : queued.get(h.id)?.status === 'queued' ? 'queued' : h.status;
       if (s === 'analysed') return '<span class="badge done" title="In Stomper with chords" aria-label="In Stomper with chords">✓</span>';
-      if (s === 'queued') return '<span class="badge" title="Queued for chords" aria-label="Queued for chords">⏳</span>';
+      if (s === 'queued') return '<span class="badge queued" data-help="add.queued" title="Queued for chords" aria-label="Queued for chords">'
+        + '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"'
+        + ' stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>';
       return `<button type="button" class="badge" data-add="${esc(h.id)}" data-help="add.queue" title="Add to Stomper (queue for chords)" aria-label="Add to Stomper">+</button>`;
     };
     $('searchResults').innerHTML = searchHits.length ? searchHits.map((h) => `<li>
