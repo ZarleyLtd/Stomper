@@ -49,6 +49,14 @@ window.StomperHelpCatalog = {
       title: 'Chord strip',
       body: 'The current chord in the middle, with the previous and next either side, and a fingering diagram for each. Tap the strip to pause or play.'
     },
+    'player.prevSong': {
+      title: 'Previous song',
+      body: 'Goes back to the song you played before this one. Shown while paused, once you have played more than one song since opening Stomper.'
+    },
+    'player.nextSong': {
+      title: 'Next song',
+      body: 'Goes forward again to the song you went back from. Shown while paused, after you have used the previous arrow.'
+    },
     'player.lyrics': {
       title: 'Synced lyrics',
       body: 'The current line, with the one before and after. Words light up as they are sung when timing is available. Lyrics are looked up live each time a song loads.'

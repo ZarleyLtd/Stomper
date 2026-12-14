@@ -130,8 +130,47 @@
     return est;
   }
 
+  // ---------------------------------------------------------------- songs played (previous / next arrows)
+  // The songs opened since the app was opened (sessionStorage, so a fresh start begins a new list) and
+  // where we are in it. Opening a song from anywhere but the arrows drops anything ahead, like browser history.
+  const PLAYED_KEY = 'stomper:played';
+  const played = (() => {
+    try {
+      const h = JSON.parse(sessionStorage.getItem(PLAYED_KEY));
+      if (h && Array.isArray(h.ids) && h.pos >= 0 && h.pos < h.ids.length) return h;
+    } catch { /* start a new list */ }
+    return { ids: [], pos: -1 };
+  })();
+
+  function savePlayed() {
+    try { sessionStorage.setItem(PLAYED_KEY, JSON.stringify(played)); } catch { /* kept in memory only */ }
+  }
+
+  function rememberPlayed(id) {
+    if (played.ids[played.pos] === id) return; // same song again (a reload, or reopened after queueing)
+    played.ids = played.ids.slice(0, played.pos + 1);
+    played.ids.push(id);
+    if (played.ids.length > 100) played.ids.shift();
+    played.pos = played.ids.length - 1;
+    savePlayed();
+  }
+
+  function updateSongNav() {
+    $('prevSong').hidden = played.pos <= 0;
+    $('nextSong').hidden = played.pos >= played.ids.length - 1;
+  }
+
+  function stepSong(delta) {
+    const pos = played.pos + delta;
+    if (pos < 0 || pos >= played.ids.length) return;
+    played.pos = pos;
+    savePlayed();
+    openSong(played.ids[pos], { fromHistory: true });
+  }
+
   // ---------------------------------------------------------------- song loading
-  /** opts.auto: the user pasted this link, so queue it for chords if it isn't analysed (connected users). */
+  /** opts.auto: the user pasted this link, so queue it for chords if it isn't analysed (connected users).
+   *  opts.fromHistory: opened with the previous / next arrows, so the list of songs played is left as it is. */
   async function openSong(id, opts) {
     st.id = id; st.song = null; st.lines = []; st.lyricsTried = false;
     st.beatIdx = -2; st.lineIdx = -2; st.rowTop = -1;
@@ -140,6 +179,8 @@
     const p = loadPrefs(id);
     st.capo = p.capo || 0; st.lyricOffset = p.lyricOffset || 0;
     if (location.hash !== '#v=' + id) history.replaceState(null, '', '#v=' + id);
+    if (!(opts && opts.fromHistory)) rememberPlayed(id);
+    updateSongNav();
     try { localStorage.setItem(LAST_KEY, id); } catch { /* not remembered */ }
     showNowTitle();
     updateFavBtn();
@@ -736,8 +777,12 @@
     });
     $('chordStrip').addEventListener('click', togglePlay);
     $('chordStrip').addEventListener('keydown', (e) => {
+      if (e.target !== e.currentTarget) return; // the previous / next buttons handle their own keys
       if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); togglePlay(); }
     });
+    for (const [btnId, delta] of [['prevSong', -1], ['nextSong', 1]]) {
+      $(btnId).addEventListener('click', (e) => { e.stopPropagation(); stepSong(delta); });
+    }
     $('simpleBtn').addEventListener('click', (e) => {
       st.simple = !st.simple; refreshChords();
       window.BriefMessage.show('Simplify chords ' + (st.simple ? 'ON' : 'OFF'), e.currentTarget);
