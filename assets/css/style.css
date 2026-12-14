@@ -37,10 +37,12 @@ button { font: inherit; color: inherit; }
 .account-btn.signed-in { color: var(--accent); border-color: var(--accent); }
 
 /* modal dialogs: Song Library and Add New Song */
-.dlg { width: min(560px, calc(100vw - 24px)); max-height: min(80dvh, 640px); padding: 0; border: 1px solid var(--line);
+/* Anchored near the top, not centred, so a dialog's top stays put while its content loads and grows. */
+.dlg { --dlg-top: max(12px, 6dvh); width: min(560px, calc(100vw - 24px)); max-height: min(80dvh, 640px);
+  margin: var(--dlg-top) auto auto; padding: 0; border: 1px solid var(--line);
   border-radius: 14px; background: var(--panel); color: var(--text); flex-direction: column; overflow: hidden; }
 .dlg[open] { display: flex; }
-.dlg-small { max-height: none; }
+.dlg-small { max-height: calc(100dvh - var(--dlg-top) - 12px); }
 .dlg::backdrop { background: rgba(0, 0, 0, .6); }
 .dlg-head { display: flex; align-items: center; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
 .dlg-head h2 { flex: 1; margin: 0; font-size: 17px; }
