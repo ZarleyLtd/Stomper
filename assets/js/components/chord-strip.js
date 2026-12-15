@@ -11,9 +11,8 @@
     window.addEventListener('resize', () => this.position(false));
   }
 
-  /** shapes: chord shape per beat ('N' = no chord); pushed: beats whose chord arrives on the "and"
-   *  half a beat early (marked ↶). */
-  ChordStrip.prototype.build = function (shapes, pushed) {
+  /** shapes: chord shape per beat ('N' = no chord). */
+  ChordStrip.prototype.build = function (shapes) {
     const chips = [];
     this.starts = [];
     let last = null;
@@ -21,8 +20,7 @@
       if (s === 'N' || s === last) return;
       last = s;
       this.starts.push(i);
-      const mark = pushed && pushed.has(i) ? '<span class="push" title="Arrives half a beat early">↶</span>' : '';
-      chips.push(`<div class="chip"><div class="chip-name">${mark}${s}</div>${window.chordDiagram(s, 60)}</div>`);
+      chips.push(`<div class="chip"><div class="chip-name">${s}</div>${window.chordDiagram(s, 60)}</div>`);
     });
     this.track.innerHTML = chips.join('');
     const keep = this.idx;

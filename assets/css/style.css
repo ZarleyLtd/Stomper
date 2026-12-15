@@ -192,9 +192,6 @@ button { font: inherit; color: inherit; }
 .beat.nc { color: var(--muted); font-weight: 400; font-size: 14px; }
 .beat.cont { color: var(--muted); font-weight: 400; }
 .beat.on { background: var(--accent); color: var(--accent-ink); }
-/* ↶ before a chord that arrives on the "and", half a beat early */
-.push { font-size: 0.6em; font-weight: 400; color: var(--muted); margin-right: 2px; vertical-align: 0.4em; }
-.beat.on .push { color: inherit; }
 
 /* footer */
 .footer { flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 6px 12px;
