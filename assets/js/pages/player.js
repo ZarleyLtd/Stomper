@@ -227,7 +227,7 @@
     $('bestBtn').disabled = !st.song || best.capo === st.capo;
     renderGrid();
     markLoop();
-    strip.build(st.shapes);
+    strip.build(st.shapes, new Set(st.song ? st.song.pushed || [] : []));
     st.beatIdx = -2;
     savePrefs();
   }
@@ -269,6 +269,7 @@
     if (!st.song) return;
     const n = st.song.beats.length;
     const downs = st.song.downbeats.filter((d) => d > 0 && d < n);
+    const pushed = new Set(st.song.pushed || []);
     const starts = [0, ...downs];
     const frag = document.createDocumentFragment();
     starts.forEach((s, k) => {
@@ -283,6 +284,7 @@
         if (i === 0 || shape !== st.shapes[i - 1]) {
           cell.textContent = shape === 'N' ? 'N.C.' : shape;
           cell.classList.add('change');
+          if (shape !== 'N' && pushed.has(i)) cell.prepend(pushMark());
           if (shape.length > 4) cell.classList.add('long');
           if (shape === 'N') cell.classList.add('nc');
         } else if (i === s && shape !== 'N') {
@@ -295,6 +297,15 @@
       frag.appendChild(bar);
     });
     grid.appendChild(frag);
+  }
+
+  /** ↶ before a chord that really arrives on the "and", half a beat before its beat. */
+  function pushMark() {
+    const m = document.createElement('span');
+    m.className = 'push';
+    m.textContent = '↶';
+    m.title = 'Arrives half a beat early, on the "and" before this beat';
+    return m;
   }
 
   function beatAt(t) {

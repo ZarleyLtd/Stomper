@@ -242,6 +242,8 @@ TIMING_LO, TIMING_HI = 0.3, 0.8  # a change this far into a beat (fraction) is a
 TIMING_BASS_OVER = 1.5           # new root at least this much louder than the old one in the bass
 REPEAT_LO, REPEAT_HI = 0.40, 0.65  # the repeats only settle near-50/50 calls
 REPEAT_MIN = 3                   # ... towards a bar pattern the song has at least this often
+PUSH_MARGIN = 0.12               # a push: old chord fits the first half of the beat, new the second, by this much
+PUSH_VOTE, PUSH_KEEP, PUSH_DROP = 3, 2 / 3, 1 / 3  # the same change 3+ times: 2/3 pushed -> all, 1/3 or less -> none
 
 
 def _chord_fit(feats: dict, t0: float, t1: float, name: str) -> float:
@@ -259,19 +261,24 @@ def _chord_fit(feats: dict, t0: float, t1: float, name: str) -> float:
 
 
 def chord_timing(beats: np.ndarray, downbeats: list[int], chords: list[str], segs, feats: dict,
-                 time_sig: str) -> tuple[list[str], dict]:
-    """Move close-call chord changes onto the right beat. Returns (chords, how many moved by each rule).
+                 time_sig: str) -> tuple[list[str], list[int], dict]:
+    """Put chord changes on the beat a player changes on. Returns (chords, pushed beats, counts per
+    rule); a pushed beat's chord really arrives on the "and" half a beat before it (rules 2 and 4).
     1. Bass, earlier: the new root starts in the bass right on the beat (and wasn't there just
        before it), so the chord starts on that beat, not the next.
     2. Bass, later: the change is on the "and" before a strong beat (1 or 3): the new root isn't in
        the bass at the beat and the new chord's notes aren't there before the "and", but the root
        comes in during the second half of the beat. It counts from the next (strong) beat.
     3. Repeats, earlier: no bass evidence, a near-50/50 call, and starting the chord a beat earlier
-       (on beat 1 or 3) turns a one-off bar into a pattern the song plays at least REPEAT_MIN times."""
+       (on beat 1 or 3) turns a one-off bar into a pattern the song plays at least REPEAT_MIN times.
+    4. Pushes: any other change on the "and" (by the notes, and the song's repeats voting) also
+       shows on the beat after it, marked pushed."""
     out = list(chords)
-    counts = {"bass earlier": 0, "bass later": 0, "repeats": 0}
+    counts = {"bass earlier": 0, "bass later": 0, "repeats": 0, "pushes": 0}
+    pushed: set[int] = set()
+    votes: dict[tuple, list] = {}
     if time_sig != "4/4" or len(beats) < 8:
-        return out, counts
+        return out, [], counts
     pcs, times = feats["pcs"], feats["times"]
     pos, bar_of = {}, {}
     for k, d in enumerate(downbeats):
@@ -321,6 +328,7 @@ def chord_timing(beats: np.ndarray, downbeats: list[int], chords: list[str], seg
             out[j] = old
             counts["bass later"] += 1
             locked.add(j)
+            pushed.add(j + 1)
 
     bars = {}
     for k in range(len(downbeats) - 1):
@@ -337,7 +345,57 @@ def chord_timing(beats: np.ndarray, downbeats: list[int], chords: list[str], seg
         if bars.get(tuple(out[d:e]), 0) <= 1 and bars.get(tuple(alt), 0) >= REPEAT_MIN:
             out[j] = new
             counts["repeats"] += 1
-    return out, counts
+
+    # 4. Pushes. Play along: a chord that arrives on the "and" shows on the beat after it, marked
+    #    as pushed (the app draws ↶). A change is a push when the old chord holds the first half of
+    #    the beat before and the new one clearly sounds in its second half (and the new root isn't
+    #    already in the bass on that beat). The same change at the same place in the bar votes, so a
+    #    riff reads the same every time. Changes moved by rule 2 are pushes by definition.
+    for c in range(2, len(out) - 2):
+        old, new = out[c - 1], out[c]
+        if (c in pushed or old == new or "N" in (old, new) or root(old) is None or root(new) is None
+                or root(old) == root(new)):
+            continue
+        model = [s0 for s0, _, lab in segs[1:] if display_name(lab) == new
+                 and beats[c - 1] <= s0 < beats[c] + 0.5 * (beats[c + 1] - beats[c])]
+        in_before = any(s0 >= beats[c - 1] + 0.25 * (beats[c] - beats[c - 1]) and s0 < beats[c] for s0 in model)
+        in_first_half = any(s0 >= beats[c] for s0 in model)
+        res = None
+        if in_before and _push_halves(beats, feats, c - 1, old, new, root(new)):
+            res = c                                  # on the "and" before beat c
+        elif out[c + 1] == new and _push_halves(beats, feats, c, old, new, root(new)):
+            res = c + 1                              # shown on c, but really on the "and" after it
+        would = c + 1 if in_first_half and not in_before else c
+        votes.setdefault((old, new, pos.get(res or would, -1)), []).append((c, res, res or would))
+    for c in sorted(pushed):  # rule 2's pushes vote too
+        votes.setdefault((out[c - 1], out[c], pos.get(c, -1)), []).append((c, c, c))
+    rule2 = set(pushed)
+    for items in votes.values():
+        share = sum(1 for _, r, _ in items if r) / len(items)
+        for c, r, shown in items:
+            if c in rule2:
+                continue
+            if len(items) >= PUSH_VOTE and share <= PUSH_DROP:
+                r = None                             # a lone push among many plain ones
+            elif r is None and len(items) >= PUSH_VOTE and share >= PUSH_KEEP:
+                r = shown                            # a plain one among pushes
+            if r:
+                if r > c:
+                    out[c] = out[c - 1]
+                pushed.add(r)
+                counts["pushes"] += 1
+    return out, sorted(pushed), counts
+
+
+def _push_halves(beats: np.ndarray, feats: dict, j: int, old: str, new: str, new_root: int) -> bool:
+    """Beat j sounds like the old chord in its first half and the new one in its second half."""
+    a, b = beats[j], beats[j + 1]
+    h = (a + b) / 2
+    if (_chord_fit(feats, a, h, old) - _chord_fit(feats, a, h, new) < PUSH_MARGIN
+            or _chord_fit(feats, h, b, new) - _chord_fit(feats, h, b, old) < PUSH_MARGIN):
+        return False
+    sel = (feats["times"] >= a) & (feats["times"] < h)
+    return not sel.any() or int(feats["pcs"][:, sel].mean(axis=1).argmax()) != new_root
 
 
 def audible_span(wav: Path) -> tuple[float, float]:
@@ -904,8 +962,8 @@ def analyse(arg: str, title: str | None = None, artist_name: str | None = None, 
         print(f"[{vid}] timing chord changes and detecting bass notes ...")
         feats = audio_features(wav)
         all_44 = all(s["timeSig"] == "4/4" for s in check["sections"])
-        chords, moved = chord_timing(beats, down_idx, chords, raw["segs"], feats, "4/4" if all_44 else "other")
-        print(f"[{vid}] chord changes moved: " + (", ".join(f"{n} by {k}" for k, n in moved.items() if n) or "none")
+        chords, pushed, moved = chord_timing(beats, down_idx, chords, raw["segs"], feats, "4/4" if all_44 else "other")
+        print(f"[{vid}] chord timing: " + (", ".join(f"{n} {k}" for k, n in moved.items() if n) or "no changes")
               + ("" if all_44 else " (not 4/4: left as detected)"))
         bass = detect_bass(feats, beats, chords)
     finally:
@@ -925,12 +983,14 @@ def analyse(arg: str, title: str | None = None, artist_name: str | None = None, 
         # How sure the beat grid is; "doubts" lists what may be wrong (see DOUBT_TEXT, evaluate.py)
         "gridCheck": {k: v for k, v in check.items() if k not in ("timeSig", "bpm", "sections")},
         "chords": chords,
+        # Beats whose chord really arrives on the "and" half a beat before (the app marks them ↶)
+        "pushed": pushed,
         # bass pitch class (0=C .. 11=B) per beat when the chord is an inversion (e.g. C/E), else -1
         "bass": bass,
         # Lyrics are not stored (the repo is public); the page fetches them live from LRCLIB.
         "lyricsFound": bool(lyr),
         "analysedAt": time.strftime("%Y-%m-%d %H:%M"),
-        "models": {"beats": "Beat This! final0", "chords": "BTC large-vocabulary + bass/repeat timing", "bass": "bass-register CQT"},
+        "models": {"beats": "Beat This! final0", "chords": "BTC large-vocabulary + play-along timing", "bass": "bass-register CQT"},
     }
     if to_file:
         SONGS_DIR.mkdir(exist_ok=True)

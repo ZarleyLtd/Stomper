@@ -143,7 +143,7 @@ window.StomperHelpCatalog = {
     },
     'player.grid': {
       title: 'Beat grid',
-      body: 'Every beat of the song, one bar per block, with the chord written where it changes. The current beat is highlighted and the grid scrolls with the music. Tap a beat to jump there.'
+      body: 'Every beat of the song, one bar per block, with the chord written where it changes. The current beat is highlighted and the grid scrolls with the music. Tap a beat to jump there. A ↶ before a chord means the band changes to it half a beat early, on the "and" before that beat: the chord is shown on the beat you would change on.'
     },
 
     // ------------------------------------------------------------ Song Library and Add New Song
