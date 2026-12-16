@@ -14,6 +14,23 @@
   }
 
   /**
+   * Where the message mounts: the topmost open modal <dialog> if there is one. A modal dialog sits
+   * in the browser's top layer, so a message in <body> would be hidden behind it. Otherwise <body>.
+   * The message is position: fixed either way.
+   */
+  function host() {
+    var open = document.querySelectorAll('dialog[open]');
+    for (var i = open.length - 1; i >= 0; i--) {
+      try {
+        if (open[i].matches(':modal')) return open[i];
+      } catch (e) {
+        return open[i]; // no :modal support: assume the last open dialog is on top
+      }
+    }
+    return document.body;
+  }
+
+  /**
    * @param {string} text
    * @param {Element|null} anchorEl
    * @param {{ durationMs?: number, placement?: 'above'|'below', disableElement?: Element|null, multiline?: boolean }} [options]
@@ -35,7 +52,7 @@
     msg.setAttribute('aria-live', 'polite');
     msg.innerHTML =
       '<span class="brief-message__text">' + escapeHtml(text) + '</span>';
-    document.body.appendChild(msg);
+    host().appendChild(msg);
 
     if (anchorEl && typeof anchorEl.getBoundingClientRect === 'function') {
       var rect = anchorEl.getBoundingClientRect();
