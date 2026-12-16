@@ -694,8 +694,11 @@ var FeedbackReport = (function () {
   function raiseAbove(view) {
     var top = 0;
     [overlay].concat(openDialogs()).forEach(function (el) {
-      var z = el ? parseInt(getComputedStyle(el).zIndex, 10) : NaN;
-      if (!isNaN(z) && z > top) top = z;
+      // The stacking level may be set on a wrapper (Ierne Snooker's .admin-modal holds its role="dialog").
+      for (var n = el; n && n !== document.body; n = n.parentElement) {
+        var z = parseInt(getComputedStyle(n).zIndex, 10);
+        if (!isNaN(z)) { if (z > top) top = z; break; }
+      }
     });
     var own = parseInt(getComputedStyle(view).zIndex, 10) || 0;
     if (top + 10 > own) view.style.zIndex = String(top + 10);
