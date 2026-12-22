@@ -47,7 +47,11 @@ window.StomperHelpCatalog = {
     },
     'player.strip': {
       title: 'Chord strip',
-      body: 'The current chord in the middle, with the previous and next either side, and a fingering diagram for each. Tap the strip to pause; the play button then shows over the lyrics.'
+      body: 'The current chord in the middle, with the previous and next either side, and a fingering diagram for each. Tap the strip to pause; the play button then shows over the lyrics. While paused, tap a chord to see other ways to play it.'
+    },
+    'player.chordShapes': {
+      title: 'Other chord shapes',
+      body: 'Other ways to play the chord you tapped, from the open position up the neck. The one the chord strip uses comes first, highlighted; a number beside a diagram is the fret it starts at. Swipe sideways to see them all, and tap to go back to the chord strip. Closes when the song plays again.'
     },
     'player.prevSong': {
       title: 'Previous song',

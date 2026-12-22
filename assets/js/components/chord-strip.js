@@ -1,11 +1,17 @@
 /* Sliding chord strip: previous | CURRENT | next, centred on the current chord.
-   One chip per chord change; slides sideways when the chord changes on the beat. */
+   One chip per chord change; slides sideways when the chord changes on the beat.
+   While paused, a chord can be opened to show its other shapes in the strip's place (showShapes). */
 (function () {
   function ChordStrip(el) {
     this.el = el;
     this.track = document.createElement('div');
     this.track.className = 'track';
     el.appendChild(this.track);
+    this.shapes = document.createElement('div');
+    this.shapes.className = 'strip-shapes';
+    this.shapes.dataset.help = 'player.chordShapes';
+    this.shapes.hidden = true;
+    el.appendChild(this.shapes);
     this.starts = []; // beat index where each chip's chord starts
     this.idx = -2;
     window.addEventListener('resize', () => this.position(false));
@@ -20,8 +26,9 @@
       if (s === 'N' || s === last) return;
       last = s;
       this.starts.push(i);
-      chips.push(`<div class="chip"><div class="chip-name">${s}</div>${window.chordDiagram(s, 60)}</div>`);
+      chips.push(`<div class="chip" data-chord="${attr(s)}"><div class="chip-name">${s}</div>${window.chordDiagram(s, 60)}</div>`);
     });
+    this.hideShapes();
     this.track.innerHTML = chips.join('');
     const keep = this.idx;
     this.idx = -2;
@@ -53,6 +60,34 @@
     if (!animate) void this.track.offsetWidth; // apply without animating, then restore transition
     this.track.style.transition = '';
   };
+
+  /** The chord of the chip at a tap target, or of the current chip (the first before the song starts). */
+  ChordStrip.prototype.chordAt = function (target) {
+    const chip = (target && target.closest && target.closest('.chip')) || this.track.children[Math.max(0, this.idx)];
+    return chip ? chip.dataset.chord : null;
+  };
+
+  ChordStrip.prototype.shapesOpen = function () { return !this.shapes.hidden; };
+
+  /** Shows every known shape of a chord in the strip's place, the strip's own shape first. */
+  ChordStrip.prototype.showShapes = function (name) {
+    const list = window.Music.guitarShapes(name);
+    if (!list.length) return false;
+    this.shapes.innerHTML = `<div class="shapes-name">${name}</div>`
+      + list.map((sh, i) => `<div class="shape${i ? '' : ' main'}">${window.chordDiagram(name, 60, sh)}</div>`).join('')
+      + (list.length < 2 ? '<div class="shapes-none">No other shapes known</div>' : '');
+    this.shapes.hidden = false;
+    this.shapes.scrollLeft = 0;
+    this.el.classList.add('shapes-open');
+    return true;
+  };
+
+  ChordStrip.prototype.hideShapes = function () {
+    this.shapes.hidden = true;
+    this.el.classList.remove('shapes-open');
+  };
+
+  const attr = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 
   window.ChordStrip = ChordStrip;
 })();

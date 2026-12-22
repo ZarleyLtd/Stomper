@@ -88,14 +88,19 @@
     else player.playVideo();
   }
 
-  /** Chord strip tap: pauses while playing. While paused it does nothing yet. */
-  function onStripTap() {
+  /** Chord strip tap: pauses while playing. While paused, opens the other shapes of the tapped chord;
+   *  a tap on those closes them again. */
+  function onStripTap(e) {
     if (!playerReady) return;
-    if (isPlaying()) player.pauseVideo();
+    if (strip.shapesOpen()) { strip.hideShapes(); return; }
+    if (isPlaying()) { player.pauseVideo(); return; }
+    const name = strip.chordAt(e && e.target);
+    if (name) strip.showShapes(name);
   }
 
   function onPlayerState() {
     updateLyricsPlay();
+    if (playerReady && isPlaying()) strip.hideShapes(); // playing again: back to the chords
     // Unanalysed song: once the video is loaded, try LRCLIB for lyrics. The channel name
     // (often the only place the artist appears) comes from oEmbed; the player leaves it empty.
     if (!st.song && !st.lines.length && !st.lyricsTried && player.getVideoData) {

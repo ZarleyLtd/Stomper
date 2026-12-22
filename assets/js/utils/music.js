@@ -96,6 +96,9 @@
     sus4: 'x02230', '6': 'x02222', m6: 'x02212', dim: 'x0121x', dim7: 'x01212', m7b5: 'x0101x',
     aug: 'x03221', mMaj7: 'x02110',
   };
+  // Movable C-shape (root on the A string, open shape at C) and D-shape (root on the open D string).
+  const C_SHAPE = { '': 'x32010', m: 'x3101x', '7': 'x32310' };
+  const D_SHAPE = { '': 'xx0232', m: 'xx0231', '7': 'xx0212', m7: 'xx0211' };
   const toFrets = (s) => [...s].map((ch) => (ch === 'x' ? -1 : +ch));
 
   /** Returns {frets:[6 numbers], barre:fret|0} or null. */
@@ -113,6 +116,32 @@
     return { frets: toFrets(t).map((v) => (v < 0 ? -1 : v + f)), barre: f };
   }
 
+  /** Every shape we know for the chord, best first: the one guitarShape picks, then the movable
+   *  E-, A-, C- and D-shapes up the neck (and an octave higher), by fret. Nothing past fret 15. */
+  function guitarShapes(name) {
+    name = (name || '').split('/')[0];
+    const first = guitarShape(name);
+    if (!first) return [];
+    const out = [first], seen = new Set([first.frets.join()]);
+    const c = parse(name);
+    if (!c) return out;
+    const more = [];
+    for (const [tpl, base] of [[E_SHAPE, 4], [A_SHAPE, 9], [C_SHAPE, 0], [D_SHAPE, 2]]) {
+      if (tpl[c.q] == null) continue;
+      const f0 = mod12(c.root - base);
+      for (const f of [f0, f0 + 12]) {
+        const frets = toFrets(tpl[c.q]).map((v) => (v < 0 ? -1 : v + f));
+        if (Math.max(...frets) <= 15) more.push({ frets, barre: f });
+      }
+    }
+    more.sort((a, b) => a.barre - b.barre);
+    for (const sh of more) {
+      const key = sh.frets.join();
+      if (!seen.has(key)) { seen.add(key); out.push(sh); }
+    }
+    return out;
+  }
+
   /** Capo 0-7 that needs the fewest beats of non-open (barre) shapes. */
   function bestCapo(chords, simple) {
     let best = { capo: 0, hard: Infinity };
@@ -127,5 +156,5 @@
     return best;
   }
 
-  window.Music = { parse, simplify, shapeFor, beatShapes, guitarShape, bestCapo, keyOf, format, NAMES };
+  window.Music = { parse, simplify, shapeFor, beatShapes, guitarShape, guitarShapes, bestCapo, keyOf, format, NAMES };
 })();

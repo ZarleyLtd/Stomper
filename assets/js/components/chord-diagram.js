@@ -1,7 +1,7 @@
-/* Small SVG guitar chord box. */
+/* Small SVG guitar chord box: the chord's usual shape, or the shape given. */
 (function () {
-  function chordDiagram(name, size) {
-    const shape = window.Music.guitarShape(name);
+  function chordDiagram(name, size, shape) {
+    shape = shape || window.Music.guitarShape(name);
     if (!shape) return '';
     const w = size || 64, h = Math.round(w * 1.15);
     const padX = w * 0.14, top = h * 0.2, gridW = w - padX * 2, gridH = h - top - h * 0.06;

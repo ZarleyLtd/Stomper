@@ -109,6 +109,16 @@ button { font: inherit; color: inherit; }
 .song-nav[hidden] { display: grid; visibility: hidden; }
 .lyrics-play > .play-icon { box-sizing: content-box; padding: 14px 13px 14px 15px; border-radius: 50%;
   background: var(--accent); color: var(--accent-ink); box-shadow: 0 2px 10px rgba(0, 0, 0, .4); }
+/* Other shapes of a chord, in the strip's place while paused (chord-strip.js showShapes). */
+.strip-shapes { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; gap: 12px; padding: 0 14px;
+  overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; background: var(--bg); }
+.strip-shapes::-webkit-scrollbar { display: none; }
+.strip-shapes[hidden] { display: none; }
+.strip.shapes-open::before, .strip.shapes-open .track { visibility: hidden; }
+.shapes-name { flex: none; padding-right: 4px; font-size: 28px; font-weight: 700; color: var(--accent); }
+.shape { flex: none; }
+.shape.main .chord-svg .dot { fill: var(--accent); }
+.shapes-none { flex: none; color: var(--muted); font-size: 13px; }
 .track { position: relative; display: flex; height: 100%; transition: transform .28s ease-out; will-change: transform; }
 .chip { flex: 0 0 var(--chip-w, 33.333%); display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 2px; opacity: .5; transition: opacity .28s, transform .28s; transform: scale(.85); }
@@ -117,6 +127,8 @@ button { font: inherit; color: inherit; }
 .chip.on .chip-name { color: var(--accent); font-size: 28px; }
 .chip.on .chord-svg .dot { fill: var(--accent); }
 .label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+/* overflow: a two-digit start fret (10+) is drawn left of the box */
+.chord-svg { overflow: visible; }
 .chord-svg .grid { stroke: var(--muted); stroke-width: 1; }
 .chord-svg .nut { fill: var(--text); }
 .chord-svg .dot { fill: var(--text); }
