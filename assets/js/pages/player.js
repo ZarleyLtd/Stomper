@@ -69,23 +69,33 @@
     if (raw < p.t - 2 || raw > p.t + 20) { p.tries++; p.last = performance.now(); player.seekTo(p.t, true); }
   }
 
-  /** Play button over the chord strip: shown when a song is loaded but not playing (not during ads). */
-  function updateStripPlay() {
+  /** Play button over the lyrics: shown when a song is loaded but not playing (not during ads). */
+  function updateLyricsPlay() {
     if (!playerReady) return;
     const s = player.getPlayerState();
     const P = YT.PlayerState;
-    $('stripPlay').hidden = !(s === P.PAUSED || s === P.CUED || s === P.ENDED);
+    $('lyricsPlay').hidden = !(s === P.PAUSED || s === P.CUED || s === P.ENDED);
+  }
+
+  function isPlaying() {
+    const s = player.getPlayerState();
+    return s === YT.PlayerState.PLAYING || s === YT.PlayerState.BUFFERING;
   }
 
   function togglePlay() {
     if (!playerReady) return;
-    const s = player.getPlayerState();
-    if (s === YT.PlayerState.PLAYING || s === YT.PlayerState.BUFFERING) player.pauseVideo();
+    if (isPlaying()) player.pauseVideo();
     else player.playVideo();
   }
 
+  /** Chord strip tap: pauses while playing. While paused it does nothing yet. */
+  function onStripTap() {
+    if (!playerReady) return;
+    if (isPlaying()) player.pauseVideo();
+  }
+
   function onPlayerState() {
-    updateStripPlay();
+    updateLyricsPlay();
     // Unanalysed song: once the video is loaded, try LRCLIB for lyrics. The channel name
     // (often the only place the artist appears) comes from oEmbed; the player leaves it empty.
     if (!st.song && !st.lines.length && !st.lyricsTried && player.getVideoData) {
@@ -807,11 +817,14 @@
     $('bestBtn').addEventListener('click', () => {
       st.capo = window.Music.bestCapo(st.song ? st.song.chords : [], st.simple).capo; refreshChords();
     });
-    $('chordStrip').addEventListener('click', togglePlay);
-    $('chordStrip').addEventListener('keydown', (e) => {
-      if (e.target !== e.currentTarget) return; // the previous / next buttons handle their own keys
-      if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); togglePlay(); }
-    });
+    // Chord strip: tap to pause. Lyrics: tap to pause or play (the play button shows over them).
+    for (const [elId, onTap] of [['chordStrip', onStripTap], ['lyrics', togglePlay]]) {
+      $(elId).addEventListener('click', onTap);
+      $(elId).addEventListener('keydown', (e) => {
+        if (e.target !== e.currentTarget) return; // the previous / next buttons handle their own keys
+        if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); onTap(e); }
+      });
+    }
     for (const [btnId, delta] of [['prevSong', -1], ['nextSong', 1]]) {
       $(btnId).addEventListener('click', (e) => { e.stopPropagation(); stepSong(delta); });
     }

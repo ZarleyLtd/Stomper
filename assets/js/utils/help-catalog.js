@@ -47,19 +47,19 @@ window.StomperHelpCatalog = {
     },
     'player.strip': {
       title: 'Chord strip',
-      body: 'The current chord in the middle, with the previous and next either side, and a fingering diagram for each. Tap the strip to pause or play.'
+      body: 'The current chord in the middle, with the previous and next either side, and a fingering diagram for each. Tap the strip to pause; the play button then shows over the lyrics.'
     },
     'player.prevSong': {
       title: 'Previous song',
-      body: 'Goes back to the song you played before this one. Shown while paused, once you have played more than one song since opening Stomper.'
+      body: 'Goes back to the song you played before this one. Shown beside the play button while paused, once you have played more than one song since opening Stomper.'
     },
     'player.nextSong': {
       title: 'Next song',
-      body: 'Goes forward again to the song you went back from. Shown while paused, after you have used the previous arrow.'
+      body: 'Goes forward again to the song you went back from. Shown beside the play button while paused, after you have used the previous arrow.'
     },
     'player.lyrics': {
       title: 'Synced lyrics',
-      body: 'The current line, with the one before and after. Words light up as they are sung when timing is available. A line too long for the screen slides across during the second half of its time, so you can read the end. Lyrics are looked up live each time a song loads.'
+      body: 'The current line, with the one before and after. Words light up as they are sung when timing is available. A line too long for the screen slides across during the second half of its time, so you can read the end. Tap the lyrics to pause or play. Lyrics are looked up live each time a song loads.'
     },
     'player.lyricsEarlier': {
       title: 'Lyrics earlier',

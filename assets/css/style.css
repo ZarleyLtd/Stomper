@@ -98,15 +98,16 @@ button { font: inherit; color: inherit; }
 .strip::before { content: ""; position: absolute; left: calc(50% - var(--chip-w, 33%) / 2); width: var(--chip-w, 33%);
   top: 4px; bottom: 4px; border-radius: 12px; background: var(--panel); }
 .strip { cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.strip-play { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; gap: 28px;
+/* Play button over the lyrics while paused, so the chord diagrams stay clear. */
+.lyrics-play { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; gap: 28px;
   pointer-events: none; background: rgba(20, 22, 26, .45); }
-.strip-play[hidden] { display: none; }
+.lyrics-play[hidden] { display: none; }
 /* Previous / next song: either side of the play button; a missing one keeps its space so play stays centred. */
 .song-nav { pointer-events: auto; width: 44px; height: 44px; padding: 0; display: grid; place-items: center; cursor: pointer;
   border: 1px solid var(--line); border-radius: 50%; background: var(--panel); color: var(--text);
   box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
 .song-nav[hidden] { display: grid; visibility: hidden; }
-.strip-play > .play-icon { box-sizing: content-box; padding: 14px 13px 14px 15px; border-radius: 50%;
+.lyrics-play > .play-icon { box-sizing: content-box; padding: 14px 13px 14px 15px; border-radius: 50%;
   background: var(--accent); color: var(--accent-ink); box-shadow: 0 2px 10px rgba(0, 0, 0, .4); }
 .track { position: relative; display: flex; height: 100%; transition: transform .28s ease-out; will-change: transform; }
 .chip { flex: 0 0 var(--chip-w, 33.333%); display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -123,7 +124,8 @@ button { font: inherit; color: inherit; }
 .chord-svg .mark, .chord-svg .fret-no { fill: var(--muted); font-size: 9px; }
 
 .lyrics-row { display: flex; align-items: center; gap: 4px; padding: 0 6px; }
-.lyrics { flex: 1; min-width: 0; padding: 2px 4px 6px; text-align: center; min-height: 72px; }
+.lyrics { position: relative; flex: 1; min-width: 0; padding: 2px 4px 6px; text-align: center; min-height: 72px;
+  cursor: pointer; -webkit-tap-highlight-color: transparent; border-radius: 10px; }
 .ly-adj { flex: none; width: 36px; height: 36px; padding: 0; border: 1px solid var(--line); border-radius: 50%;
   background: var(--cell); font-size: 20px; line-height: 1; cursor: pointer; }
 .ly { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: opacity .2s; }
