@@ -305,8 +305,40 @@
   }
 
   // ---------------------------------------------------------------- lyrics
-  function setLyricText(prev, cur, next) {
-    $('lyPrev').textContent = prev; $('lyNow').textContent = cur; $('lyNext').textContent = next;
+  /** Sets the three lyric lines. The current one sits in an inner run (one span per word when
+   *  words are timed) that slides left if it is too wide: see slideLyric. */
+  function setLyricText(prev, cur, next, words) {
+    $('lyPrev').textContent = prev; $('lyNext').textContent = next;
+    const run = document.createElement('span');
+    run.className = 'ly-run';
+    if (words) run.innerHTML = words.map((w) => `<span>${esc(w.text)}</span>`).join('');
+    else run.textContent = cur;
+    $('lyNow').replaceChildren(run);
+    measureLyric();
+  }
+
+  /** How far the current line overflows its box (0 if it fits). */
+  function measureLyric() {
+    const box = $('lyNow'), run = box.firstElementChild;
+    st.lyOver = 0; st.lyX = 0;
+    box.classList.remove('long');
+    if (!run) return;
+    run.style.transform = '';
+    const over = run.offsetWidth - box.clientWidth;
+    if (over > 1) { st.lyOver = over; box.classList.add('long'); }
+  }
+
+  /** A line too wide for the screen stays at its start for the first half of its time, slides left
+   *  until 90% of its time, then rests at its end. Driven by playback time, so pausing freezes it. */
+  function slideLyric(line, nextLine, lt) {
+    if (!st.lyOver) return;
+    const dur = Math.max(0.5, (nextLine ? nextLine.t : line.t + 4) - line.t);
+    const p = (lt - line.t) / dur;
+    const k = Math.min(1, Math.max(0, (p - 0.5) / 0.4));
+    const x = Math.round(k * st.lyOver * 2) / 2;
+    if (x === st.lyX) return;
+    st.lyX = x;
+    $('lyNow').firstElementChild.style.transform = `translateX(${-x}px)`;
   }
 
   // ---------------------------------------------------------------- frame loop
@@ -340,18 +372,18 @@
       const L = st.lines;
       if (li !== st.lineIdx) {
         st.lineIdx = li; st.wordIdx = -2;
-        setLyricText(li > 0 ? L[li - 1].text : '', li >= 0 ? L[li].text || '♪' : '', L[li + 1] ? L[li + 1].text : '');
-        if (li >= 0 && L[li].words) {
-          $('lyNow').innerHTML = L[li].words.map((w) => `<span>${esc(w.text)}</span>`).join('');
-        }
+        setLyricText(li > 0 ? L[li - 1].text : '', li >= 0 ? L[li].text || '♪' : '', L[li + 1] ? L[li + 1].text : '',
+          li >= 0 ? L[li].words : null);
       }
+      if (li >= 0) slideLyric(L[li], L[li + 1], lt);
       if (li >= 0 && L[li].words) {
         const words = L[li].words;
         let wi = -1;
         while (wi + 1 < words.length && words[wi + 1].t <= lt) wi++;
         if (wi !== st.wordIdx) {
           st.wordIdx = wi;
-          [...$('lyNow').children].forEach((el, k) => el.classList.toggle('sung', k <= wi));
+          const run = $('lyNow').firstElementChild;
+          if (run) [...run.children].forEach((el, k) => el.classList.toggle('sung', k <= wi));
         }
       }
     }
@@ -824,6 +856,9 @@
     try { st.simple = localStorage.getItem('stomper:simple') !== '0'; } catch { /* default on */ }
     strip = new window.ChordStrip($('chordStrip'));
     wire();
+    // The current lyric line's overflow depends on the width and the font: measure again when they change.
+    window.addEventListener('resize', measureLyric);
+    if (document.fonts) document.fonts.ready.then(measureLyric);
     loadFavourites();
     try { await reloadLibrary(); } catch { /* offline with nothing cached */ }
     // Shared to Stomper from another app (Android share menu, manifest share_target): ?url= / ?text=.

@@ -128,9 +128,12 @@ button { font: inherit; color: inherit; }
   background: var(--cell); font-size: 20px; line-height: 1; cursor: pointer; }
 .ly { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: opacity .2s; }
 .ly.prev, .ly.nxt { color: var(--muted); font-size: 13px; min-height: 18px; }
-.ly.cur { font-size: 19px; font-weight: 600; min-height: 26px; }
-.ly.cur span { white-space: pre; color: var(--muted); transition: color .12s; }
-.ly.cur span.sung { color: var(--text); }
+.ly.cur { font-size: 19px; font-weight: 600; min-height: 26px; text-overflow: clip; }
+/* The current line's text; a line too wide for the screen starts at the left and slides (player.js slideLyric). */
+.ly-run { display: inline-block; white-space: nowrap; will-change: transform; }
+.ly.cur.long { text-align: left; }
+.ly-run > span { white-space: pre; color: var(--muted); transition: color .12s; }
+.ly-run > span.sung { color: var(--text); }
 
 .controls { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 4px 12px 6px; border-top: 1px solid var(--line); }
 .ctl { display: flex; align-items: center; gap: 6px; }

@@ -59,7 +59,7 @@ window.StomperHelpCatalog = {
     },
     'player.lyrics': {
       title: 'Synced lyrics',
-      body: 'The current line, with the one before and after. Words light up as they are sung when timing is available. Lyrics are looked up live each time a song loads.'
+      body: 'The current line, with the one before and after. Words light up as they are sung when timing is available. A line too long for the screen slides across during the second half of its time, so you can read the end. Lyrics are looked up live each time a song loads.'
     },
     'player.lyricsEarlier': {
       title: 'Lyrics earlier',
