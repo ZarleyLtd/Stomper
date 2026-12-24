@@ -1,4 +1,5 @@
-var CACHE = 'stomper-shell-v29';
+var CACHE_PREFIX = 'stomper-shell-';
+var CACHE = CACHE_PREFIX + 'v30';
 var API_ORIGIN = 'https://yzyipxvlsoxfphwobfkb.supabase.co';
 var SHELL = [
   './',
@@ -42,9 +43,13 @@ self.addEventListener('install', function (event) {
   self.skipWaiting();
 });
 
+// Other CursorSites apps share this origin (zarleyltd.github.io), so only
+// delete this app's own old caches.
 self.addEventListener('activate', function (event) {
   event.waitUntil(caches.keys().then(function (keys) {
-    return Promise.all(keys.filter(function (key) { return key !== CACHE; }).map(function (key) {
+    return Promise.all(keys.filter(function (key) {
+      return key.indexOf(CACHE_PREFIX) === 0 && key !== CACHE;
+    }).map(function (key) {
       return caches.delete(key);
     }));
   }));
