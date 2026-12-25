@@ -33,7 +33,7 @@
   }
 
   const norm = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
-    .replace(/&/g, 'and').replace(/[^a-z0-9]+/g, ' ').trim();
+    .replace(/['\u2018\u2019]/g, '').replace(/&/g, 'and').replace(/[^a-z0-9]+/g, ' ').trim();
   const similar = (a, b) => { a = norm(a); b = norm(b); return !!a && !!b && (a.includes(b) || b.includes(a)); };
 
   /** YouTube channel name -> artist ("Eels - Topic", "EelsVEVO", "Eels Official" -> "Eels"). */
